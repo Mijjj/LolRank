@@ -10,8 +10,9 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>LolRank</AssemblyName>
     <RootNamespace>LolRank</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\LolRank.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <!-- 不把本机源码路径编进 exe / pdb -->
     <PathMap>$(MSBuildProjectDirectory)=/_/src/LolRank</PathMap>
@@ -35,6 +36,11 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
     <!-- PaddleOCR PP-OCRv5（ONNX Runtime 推理），检测/方向分类模型随包复制到 models/v5 -->
     <PackageReference Include="RapidOcrNet" Version="4.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 图标：exe 用 ApplicationIcon，窗口/托盘/标题栏从资源里读 -->
+    <Resource Include="Assets\LolRank.ico;Assets\icon-32.png;Assets\icon-64.png" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,3 +1,5 @@
+<img src="design/icon/lolrank-256.png" width="96" align="right" alt="LolRank 图标">
+
 # LolRank — 海克斯大乱斗队友评分排位（国服 / Windows）
 
 每局海克斯大乱斗结束后，自动给我方 5 名队友打分排名：

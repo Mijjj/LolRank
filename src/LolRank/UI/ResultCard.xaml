@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="LolRank 结算" Width="356" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
-        Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" Icon="/Assets/LolRank.ico"
         FontFamily="{StaticResource UiFont}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <!-- 外边距留给阴影 -->
     <Border Margin="12" CornerRadius="14" Background="#E6141A24" BorderBrush="#33C8AA6E" BorderThickness="1"

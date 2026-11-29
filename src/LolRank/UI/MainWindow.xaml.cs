@@ -55,7 +55,7 @@ public partial class MainWindow : Window
 
         _tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = LoadTrayIcon(),
             Text = "LolRank",
             Visible = true,
             ContextMenuStrip = new Forms.ContextMenuStrip(),
@@ -68,6 +68,21 @@ public partial class MainWindow : Window
         new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => UpdateStatus(), Dispatcher).Start();
         _ = _svc.RunAsync(_cts.Token);
         Log.Info($"LolRank 启动，数据目录 {Store.DataDir}");
+    }
+
+    /// <summary>托盘图标：从资源里的 .ico 取系统小图标尺寸（通常 16 像素，高 DPI 时 20/24/32）。</summary>
+    private static System.Drawing.Icon LoadTrayIcon()
+    {
+        try
+        {
+            var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/LolRank.ico"));
+            using var s = info!.Stream;
+            return new System.Drawing.Icon(s, Forms.SystemInformation.SmallIconSize);
+        }
+        catch
+        {
+            return System.Drawing.SystemIcons.Application;
+        }
     }
 
     private void UpdateStatus()
