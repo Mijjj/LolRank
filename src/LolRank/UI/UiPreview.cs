@@ -43,6 +43,42 @@ public static class UiPreview
         }
     }
 
+    /// <summary>LolRank.exe --bounds-test：验证主窗口位置/大小的恢复与自动保存，结果写入 bounds-test.txt。</summary>
+    public static async Task BoundsTestAsync()
+    {
+        var lines = new List<string>();
+        try
+        {
+            var svc = new GameService();
+            (svc.Settings.MainLeft, svc.Settings.MainTop, svc.Settings.MainWidth, svc.Settings.MainHeight, svc.Settings.MainMaximized)
+                = (100, 80, 900, 700, false);
+            svc.SaveSettings();
+
+            var main = new MainWindow(svc);
+            main.Show();
+            await Settle();
+            lines.Add($"恢复：Left={main.Left} Top={main.Top} W={main.ActualWidth} H={main.ActualHeight}（期望 100/80/900/700）");
+
+            (main.Left, main.Top, main.Width, main.Height) = (300, 200, 1000, 720);
+            await Task.Delay(1800);
+            var s = Store.Load<Settings>("settings.json");
+            lines.Add($"移动后自动保存：Left={s.MainLeft} Top={s.MainTop} W={s.MainWidth} H={s.MainHeight}（期望 300/200/1000/720）");
+
+            (main.Left, main.Top) = (-30000, -30000);
+            await Task.Delay(1800);
+            var svc2 = new GameService();
+            var main2 = new MainWindow(svc2);
+            lines.Add($"保存的位置在屏幕外时：WindowStartupLocation={main2.WindowStartupLocation}（期望 CenterScreen）");
+            main2.Close();
+            main.ExitForTest();
+        }
+        catch (Exception ex)
+        {
+            lines.Add("异常: " + ex);
+        }
+        File.WriteAllLines(Store.PathOf("bounds-test.txt"), lines);
+    }
+
     private static async Task Settle()
     {
         for (var i = 0; i < 3; i++)

@@ -23,6 +23,12 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        if (e.Args.Contains("--bounds-test"))
+        {
+            await UI.UiPreview.BoundsTestAsync();
+            Shutdown();
+            return;
+        }
         if (e.Args.Contains("--render-ui"))
         {
             await UI.UiPreview.RenderAsync();

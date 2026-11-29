@@ -26,6 +26,13 @@ public sealed class Settings
     public double? CardLeft { get; set; }
     public double? CardTop { get; set; }
 
+    /// <summary>主窗口上次的位置和大小（非最大化时的值）。</summary>
+    public double? MainLeft { get; set; }
+    public double? MainTop { get; set; }
+    public double? MainWidth { get; set; }
+    public double? MainHeight { get; set; }
+    public bool MainMaximized { get; set; }
+
     /// <summary>累计榜从这个时间之后的对局开始算。</summary>
     public DateTime CumulativeSince { get; set; } = DateTime.MinValue;
 }

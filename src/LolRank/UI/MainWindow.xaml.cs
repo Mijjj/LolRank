@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private ResultCard? _card;
     private GameResult? _current;
     private bool _exiting;
+    private DispatcherTimer? _saveBoundsTimer;
 
     /// <param name="live">false：只用来渲染预览图（不连客户端、不建托盘图标）。</param>
     public MainWindow(GameService? svc = null, bool live = true)
@@ -39,6 +40,18 @@ public partial class MainWindow : Window
         UpdateStatus();
 
         if (!live) return;
+
+        RestoreBounds_();
+        // 移动/缩放停下 1 秒后保存一次位置和大小（被强制结束也不会丢）
+        _saveBoundsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            _saveBoundsTimer!.Stop();
+            SaveBounds();
+        }, Dispatcher);
+        _saveBoundsTimer.Stop();
+        LocationChanged += (_, _) => RestartSaveTimer();
+        SizeChanged += (_, _) => RestartSaveTimer();
+        StateChanged += (_, _) => RestartSaveTimer();
 
         _tray = new Forms.NotifyIcon
         {
@@ -243,7 +256,61 @@ public partial class MainWindow : Window
 
     // ---------- 窗口 / 托盘 ----------
 
-    private void Minimize_Click(object sender, RoutedEventArgs e) => Hide();
+    private void RestartSaveTimer()
+    {
+        if (_saveBoundsTimer == null || !IsLoaded) return;
+        _saveBoundsTimer.Stop();
+        _saveBoundsTimer.Start();
+    }
+
+    /// <summary>恢复上次的位置、大小、最大化状态；位置已不在任何屏幕上时退回屏幕中间。</summary>
+    private void RestoreBounds_()
+    {
+        var s = _svc.Settings;
+        if (s is { MainWidth: { } w, MainHeight: { } h } && w >= MinWidth && h >= MinHeight)
+        {
+            Width = w;
+            Height = h;
+        }
+        if (s is { MainLeft: { } l, MainTop: { } t } && IsOnScreen(l, t, Width, Height))
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = l;
+            Top = t;
+        }
+        if (s.MainMaximized)
+            Loaded += (_, _) => WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>标题栏左侧一小块（120×30）落在虚拟屏幕内，才算看得见、拖得动。</summary>
+    private static bool IsOnScreen(double left, double top, double width, double height)
+    {
+        var probe = new Rect(left + 20, top + 4, Math.Max(1, Math.Min(120, width - 40)), 30);
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        return screen.Contains(probe);
+    }
+
+    private void SaveBounds()
+    {
+        if (_saveBoundsTimer == null) return; // 预览模式
+        var s = _svc.Settings;
+        var b = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (b.IsEmpty || double.IsNaN(b.Left) || b.Width <= 0) return;
+        if (WindowState == WindowState.Minimized) return; // 最小化时不改记录
+        s.MainLeft = Math.Round(b.Left);
+        s.MainTop = Math.Round(b.Top);
+        s.MainWidth = Math.Round(b.Width);
+        s.MainHeight = Math.Round(b.Height);
+        s.MainMaximized = WindowState == WindowState.Maximized;
+        _svc.SaveSettings();
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs e)
+    {
+        SaveBounds();
+        Hide();
+    }
 
     private void Maximize_Click(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -270,6 +337,7 @@ public partial class MainWindow : Window
         if (!_exiting && _tray != null)
         {
             // 关闭窗口 = 缩到托盘，继续监听对局
+            SaveBounds();
             e.Cancel = true;
             Hide();
             _tray.ShowBalloonTip(2000, "LolRank", "仍在后台运行，对局结束后会自动弹出结算卡。右键托盘图标可退出。", Forms.ToolTipIcon.Info);
@@ -278,8 +346,12 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    /// <summary>测试用：直接退出（会保存窗口位置）。</summary>
+    public void ExitForTest() => ExitApp();
+
     private void ExitApp()
     {
+        if (IsVisible) SaveBounds();
         _exiting = true;
         _cts.Cancel();
         _card?.Close();
