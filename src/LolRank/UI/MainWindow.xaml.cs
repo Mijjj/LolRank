@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using LolRank.Core;
-using LolRank.WeGame;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace LolRank.UI;
@@ -14,7 +14,6 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource _cts = new();
     private readonly Forms.NotifyIcon _tray;
     private bool _exiting;
-    private bool _connected;
 
     public MainWindow()
     {
@@ -33,11 +32,9 @@ public partial class MainWindow : Window
 
         Log.Line += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         _svc.ResultUpdated += g => Dispatcher.BeginInvoke(() => OnResult(g));
-        _svc.ConnectionChanged += c => Dispatcher.BeginInvoke(() =>
-        {
-            _connected = c;
-            UpdateStatus();
-        });
+        _svc.ConnectionChanged += _ => Dispatcher.BeginInvoke(UpdateStatus);
+        // 连接问题（例如找不到客户端的原因）也会变化，定时刷新一下状态栏
+        new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => UpdateStatus(), Dispatcher).Start();
 
         LoadSettingsToUi();
         RefreshGameList(null);
@@ -49,9 +46,9 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
-        var wg = string.IsNullOrEmpty(WeGameClient.LoadCookies()) ? "WeGame 未登录" : "WeGame 已登录";
-        StatusBar.Text = (_connected ? "已连接 LoL 客户端，等待对局结束…" : "未检测到 LoL 客户端") + "    |    " + wg;
-        WeGameState.Text = wg + (string.IsNullOrEmpty(WeGameClient.LoadCookies()) ? "（点上面的按钮扫码登录）" : "");
+        var lcu = _svc.LcuStatus;
+        StatusBar.Text = lcu;
+        LcuState.Text = "LoL 客户端：" + lcu;
     }
 
     private void AppendLog(string line)
@@ -113,9 +110,27 @@ public partial class MainWindow : Window
         finally { ((Button)sender).IsEnabled = true; }
     }
 
-    private void Refetch_Click(object sender, RoutedEventArgs e)
+    private async void Ocr_Click(object sender, RoutedEventArgs e)
     {
-        if (GameCombo.SelectedItem is GameResult g) _svc.RefetchWegame(g);
+        if (GameCombo.SelectedItem is not GameResult g) return;
+        OcrButton.IsEnabled = false;
+        OcrButton.Content = "识别中…";
+        try
+        {
+            await Task.Run(() => _svc.RecognizeNowAsync(g));
+        }
+        finally
+        {
+            OcrButton.Content = "识别 WeGame 评分";
+            OcrButton.IsEnabled = true;
+        }
+    }
+
+    private void GameGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
+    {
+        if (e.EditAction != DataGridEditAction.Commit || GameCombo.SelectedItem is not GameResult g) return;
+        // 等绑定写回之后再重新计分（编辑过程中不能刷新表格）
+        Dispatcher.BeginInvoke(() => _svc.ApplyManualScores(g), DispatcherPriority.Background);
     }
 
     private void ResetCumulative_Click(object sender, RoutedEventArgs e)
@@ -131,25 +146,17 @@ public partial class MainWindow : Window
 
     private void LoadSettingsToUi()
     {
-        LolDirBox.Text = _svc.Settings.LolDir;
-        AreaBox.Text = _svc.Settings.WeGameAreaId.ToString();
         OnlyMayhemBox.IsChecked = _svc.Settings.OnlyMayhem;
+        AutoOcrBox.IsChecked = _svc.Settings.OcrAutoSeconds > 0;
     }
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
-        _svc.Settings.LolDir = LolDirBox.Text.Trim();
-        _svc.Settings.WeGameAreaId = int.TryParse(AreaBox.Text.Trim(), out var a) ? a : 0;
         _svc.Settings.OnlyMayhem = OnlyMayhemBox.IsChecked == true;
+        _svc.Settings.OcrAutoSeconds = AutoOcrBox.IsChecked == true ? Math.Max(_svc.Settings.OcrAutoSeconds, 180) : 0;
         _svc.SaveSettings();
         Log.Info("设置已保存");
-    }
-
-    private void WeGameLogin_Click(object sender, RoutedEventArgs e)
-    {
-        var w = new WeGameWindow(_svc.Settings) { Owner = this };
-        w.ShowDialog();
-        UpdateStatus();
+        MessageBox.Show("设置已保存。", "LolRank");
     }
 
     private void OpenDataDir_Click(object sender, RoutedEventArgs e) =>

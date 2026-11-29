@@ -7,8 +7,14 @@ public partial class App : Application
 {
     private Mutex? _single;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Contains("--selftest"))
+        {
+            await SelfTest.RunAsync();
+            Shutdown();
+            return;
+        }
         _single = new Mutex(true, "LolRank.SingleInstance", out var created);
         if (!created)
         {
@@ -22,5 +28,6 @@ public partial class App : Application
             args.Handled = true;
         };
         base.OnStartup(e);
+        new UI.MainWindow().Show();
     }
 }

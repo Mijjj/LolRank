@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using LolRank.Lcu;
-using LolRank.WeGame;
+using System.Text.RegularExpressions;
+using LolRank.Ocr;
 
 namespace LolRank.Core;
 
@@ -8,9 +9,9 @@ namespace LolRank.Core;
 public sealed class GameService
 {
     private readonly LcuClient _lcu = new();
-    private readonly WeGameClient _wegame = new();
     private readonly SemaphoreSlim _loadLock = new(1, 1);
-    private readonly HashSet<long> _wegameFetching = new();
+    private readonly HashSet<long> _ocrRunning = new();
+    private readonly SemaphoreSlim _ocrLock = new(1, 1);
     private Dictionary<int, string>? _champNames;
     private string? _lastPhase;
 
@@ -37,6 +38,9 @@ public sealed class GameService
         lock (History) Store.Save("history.json", History);
     }
 
+    /// <summary>LoL 客户端连接状态文字。</summary>
+    public string LcuStatus => _lcu.Connected ? $"已连接 LoL 客户端（端口 {_lcu.Port}）" : (_lcu.Problem.Length > 0 ? _lcu.Problem : "正在查找 LoL 客户端…");
+
     public IEnumerable<GameResult> CumulativeGames()
     {
         lock (History) return History.Games.Where(g => g.Time >= Settings.CumulativeSince).ToList();
@@ -49,7 +53,7 @@ public sealed class GameService
         {
             try
             {
-                var connected = _lcu.EnsureConnected(Settings.LolDir);
+                var connected = _lcu.EnsureConnected();
                 if (connected != wasConnected) ConnectionChanged?.Invoke(connected);
                 wasConnected = connected;
 
@@ -96,9 +100,9 @@ public sealed class GameService
     /// <summary>手动读取最近一局（不做模式过滤，方便测试）。</summary>
     public async Task LoadLatestAsync(bool force)
     {
-        if (!_lcu.EnsureConnected(Settings.LolDir))
+        if (!_lcu.EnsureConnected())
         {
-            Log.Warn("未检测到 LoL 客户端");
+            Log.Warn(_lcu.Problem);
             return;
         }
         var list = await _lcu.GetAsync("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=0");
@@ -122,13 +126,13 @@ public sealed class GameService
             {
                 Log.Info($"对局 {gameId} 已记录");
                 ResultUpdated?.Invoke(existing);
-                if (existing.Players.Any(p => p.WegameScore == null)) _ = FetchWegameLoopAsync(existing);
+
                 return;
             }
 
             var me = await _lcu.GetAsync("/lol-summoner/v1/current-summoner");
             var myPuuid = J.Str(me?["puuid"]) ?? "";
-            var platformId = J.Str(await _lcu.GetAsync("/lol-platform-config/v1/namespaces/LoginDataPacket/platformId")) ?? "";
+            var platformId = _lcu.PlatformId;
             await EnsureChampionNamesAsync();
 
             GameResult? result = null;
@@ -162,7 +166,7 @@ public sealed class GameService
             lock (History) History.Games.Add(result);
             SaveHistory();
             ResultUpdated?.Invoke(result);
-            _ = FetchWegameLoopAsync(result);
+            if (!force && Settings.OcrAutoSeconds > 0) _ = AutoOcrAsync(result);
         }
         catch (Exception ex)
         {
@@ -174,46 +178,101 @@ public sealed class GameService
         }
     }
 
-    /// <summary>手动重新获取某局的 WeGame 评分。</summary>
-    public void RefetchWegame(GameResult g) => _ = FetchWegameLoopAsync(g, maxAttempts: 1);
-
-    private async Task FetchWegameLoopAsync(GameResult g, int maxAttempts = 12)
+    /// <summary>表格里手动改了评分后重新计分。</summary>
+    public void ApplyManualScores(GameResult g)
     {
-        lock (_wegameFetching)
-            if (!_wegameFetching.Add(g.GameId)) return;
+        g.WegameStatus = "评分已手动修改";
+        Scoring.Apply(g);
+        SaveHistory();
+        ResultUpdated?.Invoke(g);
+    }
+
+    /// <summary>手动触发：立即截图 WeGame 窗口（以及整个屏幕）识别评分。</summary>
+    public async Task<string> RecognizeNowAsync(GameResult g)
+    {
+        var r = await RecognizeOnceAsync(g, includeScreen: true);
+        if (r == null) return g.WegameStatus;
+        ApplyScores(g, r.Scores, final: true);
+        return g.WegameStatus;
+    }
+
+    /// <summary>对局结束后在一段时间内反复识别 WeGame 窗口，直到 5 人全部识别出来。</summary>
+    private async Task AutoOcrAsync(GameResult g)
+    {
+        lock (_ocrRunning)
+            if (!_ocrRunning.Add(g.GameId)) return;
         try
         {
-            for (var attempt = 1; attempt <= maxAttempts; attempt++)
+            g.WegameStatus = "等待 WeGame 战绩页（打开这局的详情页即可自动识别）…";
+            ResultUpdated?.Invoke(g);
+            var deadline = DateTime.Now.AddSeconds(Settings.OcrAutoSeconds);
+            Dictionary<int, double> best = new();
+            while (DateTime.Now < deadline)
             {
-                var (scores, status, retry) = await _wegame.GetScoresAsync(g, Settings);
-                if (scores is { Count: > 0 })
+                await Task.Delay(5000);
+                if (g.WegameStatus == "评分已手动修改") return;
+                var r = await RecognizeOnceAsync(g, includeScreen: false);
+                if (r == null) continue;
+                if (r.Scores.Count > best.Count)
                 {
-                    var matched = 0;
-                    foreach (var p in g.Players)
-                        if (scores.TryGetValue(p.ChampionId, out var s)) { p.WegameScore = s; matched++; }
-                    status = matched == g.Players.Count ? "WeGame 评分已获取" : $"WeGame 评分只匹配到 {matched}/{g.Players.Count} 人";
-                    g.WegameStatus = status;
-                    Log.Info($"对局 {g.GameId}: {status}");
-                    Scoring.Apply(g);
-                    SaveHistory();
-                    ResultUpdated?.Invoke(g);
-                    if (matched > 0) return;
+                    best = r.Scores;
+                    ApplyScores(g, best, final: false);
                 }
-                else
-                {
-                    g.WegameStatus = status + (retry && attempt < maxAttempts ? $"（第 {attempt} 次，稍后重试）" : "");
-                    Log.Info($"对局 {g.GameId}: {g.WegameStatus}");
-                    ResultUpdated?.Invoke(g);
-                }
-                if (!retry || attempt == maxAttempts) break;
-                await Task.Delay(TimeSpan.FromSeconds(15));
+                if (best.Count >= g.Players.Count) break;
             }
-            SaveHistory();
+            ApplyScores(g, best, final: true);
         }
         finally
         {
-            lock (_wegameFetching) _wegameFetching.Remove(g.GameId);
+            lock (_ocrRunning) _ocrRunning.Remove(g.GameId);
         }
+    }
+
+    private async Task<WeGameOcr.MatchResult?> RecognizeOnceAsync(GameResult g, bool includeScreen)
+    {
+        await _ocrLock.WaitAsync();
+        try
+        {
+            var pattern = new Regex(Settings.ScorePattern);
+            var r = await WeGameOcr.RecognizeAsync(g, pattern, includeScreen);
+            Log.Debug($"OCR 对局 {g.GameId}: 匹配 {r.Scores.Count} 人");
+            return r;
+        }
+        catch (Exception ex)
+        {
+            g.WegameStatus = "OCR 失败：" + ex.Message;
+            Log.Warn(g.WegameStatus);
+            ResultUpdated?.Invoke(g);
+            return null;
+        }
+        finally
+        {
+            _ocrLock.Release();
+        }
+    }
+
+    private void ApplyScores(GameResult g, Dictionary<int, double> scores, bool final)
+    {
+        var matched = 0;
+        foreach (var p in g.Players)
+            if (scores.TryGetValue(p.ChampionId, out var s)) { p.WegameScore = s; matched++; }
+
+        if (matched == 0)
+        {
+            if (!final) return;
+            if (g.Players.Any(p => p.WegameScore != null)) return; // 保留之前的结果
+            g.WegameStatus = "没识别到 WeGame 评分：打开 WeGame 这局的战绩详情页后点「识别 WeGame 评分」，或在表格里直接填写";
+        }
+        else
+        {
+            g.WegameStatus = matched == g.Players.Count
+                ? "WeGame 评分已识别（有误可双击评分格修改）"
+                : $"WeGame 评分识别到 {matched}/{g.Players.Count} 人，缺的可以双击评分格补填";
+        }
+        Log.Info($"对局 {g.GameId}: {g.WegameStatus}");
+        Scoring.Apply(g);
+        SaveHistory();
+        ResultUpdated?.Invoke(g);
     }
 
     private async Task EnsureChampionNamesAsync()

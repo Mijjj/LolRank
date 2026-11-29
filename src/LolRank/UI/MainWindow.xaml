@@ -12,14 +12,17 @@
                 <DockPanel Margin="6">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <TextBlock DockPanel.Dock="Left" Text="对局：" VerticalAlignment="Center"/>
-                        <Button DockPanel.Dock="Right" Content="重新获取 WeGame 评分" Padding="8,3" Margin="6,0,0,0" Click="Refetch_Click"/>
+                        <Button x:Name="OcrButton" DockPanel.Dock="Right" Content="识别 WeGame 评分" Padding="8,3" Margin="6,0,0,0" Click="Ocr_Click"
+                                ToolTip="先在 WeGame 里打开这局的战绩详情页，再点这里"/>
                         <Button DockPanel.Dock="Right" Content="读取最近一局" Padding="8,3" Margin="6,0,0,0" Click="LoadLatest_Click"/>
                         <ComboBox x:Name="GameCombo" DisplayMemberPath="Display" SelectionChanged="GameCombo_SelectionChanged"/>
                     </DockPanel>
                     <TextBlock x:Name="GameInfo" DockPanel.Dock="Top" Margin="0,0,0,6" Foreground="#555" TextWrapping="Wrap"/>
                     <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Foreground="#777"
-                               Text="赋分：伤害、WeGame 评分各自排名，第一 5 分、第二 4 分……第五 1 分，两项相加为总分。"/>
-                    <DataGrid x:Name="GameGrid">
+                               TextWrapping="Wrap"
+                               Text="赋分：伤害、WeGame 评分各自排名，第一 5 分、第二 4 分……第五 1 分，两项相加为总分。WeGame 评分格可双击手动填写/修正。"/>
+                    <DataGrid x:Name="GameGrid" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                              SelectionUnit="Cell" CellEditEnding="GameGrid_CellEditEnding">
                         <DataGrid.RowStyle>
                             <Style TargetType="DataGridRow">
                                 <Style.Triggers>
@@ -30,14 +33,14 @@
                             </Style>
                         </DataGrid.RowStyle>
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="排名" Binding="{Binding Rank}" Width="50"/>
-                            <DataGridTextColumn Header="玩家" Binding="{Binding DisplayName}" Width="*"/>
-                            <DataGridTextColumn Header="英雄" Binding="{Binding Champion}" Width="100"/>
-                            <DataGridTextColumn Header="对英雄伤害" Binding="{Binding Damage, StringFormat=N0}" Width="100"/>
-                            <DataGridTextColumn Header="伤害分" Binding="{Binding DamagePoints}" Width="60"/>
-                            <DataGridTextColumn Header="WeGame 评分" Binding="{Binding WegameScoreText}" Width="100"/>
-                            <DataGridTextColumn Header="评分分" Binding="{Binding WegamePoints}" Width="60"/>
-                            <DataGridTextColumn Header="总分" Binding="{Binding Total}" Width="60" FontWeight="Bold"/>
+                            <DataGridTextColumn Header="排名" Binding="{Binding Rank}" IsReadOnly="True" Width="50"/>
+                            <DataGridTextColumn Header="玩家" Binding="{Binding DisplayName}" IsReadOnly="True" Width="*"/>
+                            <DataGridTextColumn Header="英雄" Binding="{Binding Champion}" IsReadOnly="True" Width="100"/>
+                            <DataGridTextColumn Header="对英雄伤害" Binding="{Binding Damage, StringFormat=N0}" IsReadOnly="True" Width="100"/>
+                            <DataGridTextColumn Header="伤害分" Binding="{Binding DamagePoints}" IsReadOnly="True" Width="60"/>
+                            <DataGridTextColumn Header="WeGame 评分 ✎" Binding="{Binding WegameScoreText, UpdateSourceTrigger=LostFocus}" Width="110"/>
+                            <DataGridTextColumn Header="评分分" Binding="{Binding WegamePoints}" IsReadOnly="True" Width="60"/>
+                            <DataGridTextColumn Header="总分" Binding="{Binding Total}" IsReadOnly="True" Width="60" FontWeight="Bold"/>
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>
@@ -50,10 +53,10 @@
                     </DockPanel>
                     <DataGrid x:Name="CumGrid">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="排名" Binding="{Binding Rank}" Width="50"/>
+                            <DataGridTextColumn Header="排名" Binding="{Binding Rank}" IsReadOnly="True" Width="50"/>
                             <DataGridTextColumn Header="玩家" Binding="{Binding Name}" Width="*"/>
                             <DataGridTextColumn Header="场次" Binding="{Binding Games}" Width="60"/>
-                            <DataGridTextColumn Header="总分" Binding="{Binding Total}" Width="70" FontWeight="Bold"/>
+                            <DataGridTextColumn Header="总分" Binding="{Binding Total}" IsReadOnly="True" Width="70" FontWeight="Bold"/>
                             <DataGridTextColumn Header="场均" Binding="{Binding Average}" Width="70"/>
                         </DataGrid.Columns>
                     </DataGrid>
@@ -62,21 +65,13 @@
             <TabItem Header="  设置 / 日志  ">
                 <DockPanel Margin="6">
                     <StackPanel DockPanel.Dock="Top">
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock Text="LoL 安装目录（留空自动查找）：" VerticalAlignment="Center"/>
-                            <TextBox x:Name="LolDirBox" VerticalContentAlignment="Center"/>
-                        </DockPanel>
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock Text="WeGame 大区 ID（0 = 自动）：" VerticalAlignment="Center"/>
-                            <TextBox x:Name="AreaBox" Width="80" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
-                        </DockPanel>
+                        <TextBlock x:Name="LcuState" Margin="0,0,0,8" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
                         <CheckBox x:Name="OnlyMayhemBox" Content="只统计海克斯大乱斗（关闭后任何模式结算都会计分）" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="AutoOcrBox" Content="对局结束后自动识别 WeGame 战绩页上的评分（持续 3 分钟）" Margin="0,0,0,6"/>
                         <WrapPanel Margin="0,0,0,6">
                             <Button Content="保存设置" Padding="10,3" Margin="0,0,6,0" Click="SaveSettings_Click"/>
-                            <Button Content="登录 WeGame / 记录接口" Padding="10,3" Margin="0,0,6,0" Click="WeGameLogin_Click"/>
-                            <Button Content="打开数据目录" Padding="10,3" Click="OpenDataDir_Click"/>
+                            <Button Content="打开数据目录（含 OCR 截图与识别结果）" Padding="10,3" Click="OpenDataDir_Click"/>
                         </WrapPanel>
-                        <TextBlock x:Name="WeGameState" Margin="0,0,0,6" Foreground="#555"/>
                     </StackPanel>
                     <TextBox x:Name="LogBox" IsReadOnly="True" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"/>
                 </DockPanel>
