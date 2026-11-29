@@ -1,0 +1,26 @@
+using System.Windows;
+using LolRank.Core;
+
+namespace LolRank;
+
+public partial class App : Application
+{
+    private Mutex? _single;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        _single = new Mutex(true, "LolRank.SingleInstance", out var created);
+        if (!created)
+        {
+            MessageBox.Show("LolRank 已经在运行（看看系统托盘）。", "LolRank");
+            Shutdown();
+            return;
+        }
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Warn("未处理异常: " + args.Exception);
+            args.Handled = true;
+        };
+        base.OnStartup(e);
+    }
+}
