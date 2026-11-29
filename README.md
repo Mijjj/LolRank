@@ -65,4 +65,8 @@ dotnet publish src/LolRank -c Release -o publish
 - 读取客户端启动参数的方式（`NtQueryInformationProcess`）、WebSocket 事件订阅思路、国服大区名称表参考/移植自
   [LeagueAkari](https://github.com/LeagueAkari/LeagueAkari)（MIT License, Copyright (c) 2026 Hanxven）。
 
+## 许可证
+
+[MIT](LICENSE)。第三方组件与模型沿用各自的许可证（见上方致谢）。
+
 本项目与 Riot Games、腾讯、WeGame 无关。
