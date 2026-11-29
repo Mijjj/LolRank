@@ -36,8 +36,12 @@ public sealed class Settings
     /// <summary>累计榜只统计组队队友（和自己）。</summary>
     public bool CumulativePremadeOnly { get; set; }
 
-    /// <summary>累计榜从这个时间之后的对局开始算。</summary>
-    public DateTime CumulativeSince { get; set; } = DateTime.MinValue;
+    /// <summary>累计榜时间范围：Today / Yesterday / Last7 / Last30 / All / Custom。</summary>
+    public string CumulativeRange { get; set; } = "Today";
+
+    /// <summary>自定义范围的起止日期（含两端，按对局开始时间算）。</summary>
+    public DateTime? CumulativeFrom { get; set; }
+    public DateTime? CumulativeTo { get; set; }
 }
 
 public sealed class PlayerRow

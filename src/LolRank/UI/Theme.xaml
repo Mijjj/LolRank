@@ -397,6 +397,33 @@
         </Setter>
     </Style>
 
+    <!-- 胶囊形单选（时间范围） -->
+    <Style x:Key="HexPill" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="b" CornerRadius="11" Padding="11,3" BorderThickness="1" BorderBrush="{StaticResource Frame}" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource GoldLight}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Gold}"/>
+                            <Setter TargetName="b" Property="Background" Value="#26C8AA6E"/>
+                            <Setter Property="Foreground" Value="{StaticResource GoldLight}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 历史对局列表 -->
     <Style x:Key="HexList" TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>

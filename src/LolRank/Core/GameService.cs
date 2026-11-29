@@ -53,9 +53,26 @@ public sealed class GameService
     /// <summary>LoL 客户端连接状态文字。</summary>
     public string LcuStatus => _lcu.Connected ? $"已连接 LoL 客户端（端口 {_lcu.Port}）" : (_lcu.Problem.Length > 0 ? _lcu.Problem : "正在查找 LoL 客户端…");
 
+    /// <summary>累计榜的时间窗口 [from, to)，按自然日（00:00）划分。</summary>
+    public (DateTime from, DateTime to) CumulativeWindow()
+    {
+        var today = DateTime.Today;
+        return Settings.CumulativeRange switch
+        {
+            "Yesterday" => (today.AddDays(-1), today),
+            "Last7" => (today.AddDays(-6), today.AddDays(1)),
+            "Last30" => (today.AddDays(-29), today.AddDays(1)),
+            "All" => (DateTime.MinValue, DateTime.MaxValue),
+            "Custom" => (Settings.CumulativeFrom?.Date ?? DateTime.MinValue,
+                         Settings.CumulativeTo?.Date.AddDays(1) ?? DateTime.MaxValue),
+            _ => (today, today.AddDays(1)),
+        };
+    }
+
     public IEnumerable<GameResult> CumulativeGames()
     {
-        lock (History) return History.Games.Where(g => g.Time >= Settings.CumulativeSince).ToList();
+        var (from, to) = CumulativeWindow();
+        lock (History) return History.Games.Where(g => g.Time >= from && g.Time < to).ToList();
     }
 
     /// <summary>找到了客户端但读不到启动参数，需要以管理员身份重启。</summary>

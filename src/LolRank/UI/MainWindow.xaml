@@ -147,13 +147,28 @@
                 <!-- ===== 累计 ===== -->
                 <TabItem Header="累计">
                     <DockPanel Margin="24,16,24,14">
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="清零（从现在开始累计）" Click="ResetCumulative_Click"/>
-                            <CheckBox x:Name="PremadeOnlyBox" DockPanel.Dock="Right" Style="{StaticResource HexCheck}" Margin="0,0,18,0" VerticalAlignment="Center"
+                        <!-- 时间范围 + 组队过滤 -->
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <CheckBox x:Name="PremadeOnlyBox" DockPanel.Dock="Right" Style="{StaticResource HexCheck}" VerticalAlignment="Center"
                                       Content="只统计组队队友" ToolTip="只统计和你一起组队排进来的玩家（以及你自己），不统计路人"
                                       Checked="PremadeOnly_Changed" Unchecked="PremadeOnly_Changed"/>
-                            <TextBlock x:Name="CumInfo" VerticalAlignment="Center" Foreground="{StaticResource TextDim}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                            <WrapPanel x:Name="RangePanel" VerticalAlignment="Center">
+                                <RadioButton Style="{StaticResource HexPill}" GroupName="CumRange" Tag="Today" Content="今天" Checked="Range_Checked"/>
+                                <RadioButton Style="{StaticResource HexPill}" GroupName="CumRange" Tag="Yesterday" Content="昨天" Checked="Range_Checked"/>
+                                <RadioButton Style="{StaticResource HexPill}" GroupName="CumRange" Tag="Last7" Content="近 7 天" Checked="Range_Checked"/>
+                                <RadioButton Style="{StaticResource HexPill}" GroupName="CumRange" Tag="Last30" Content="近 30 天" Checked="Range_Checked"/>
+                                <RadioButton Style="{StaticResource HexPill}" GroupName="CumRange" Tag="All" Content="全部" Checked="Range_Checked"/>
+                                <RadioButton Style="{StaticResource HexPill}" GroupName="CumRange" Tag="Custom" Content="自定义" Checked="Range_Checked"/>
+                            </WrapPanel>
                         </DockPanel>
+                        <StackPanel x:Name="CustomRangePanel" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBox x:Name="FromBox" Style="{StaticResource DarkTextBox}" Width="104" BorderBrush="{StaticResource Frame}" ToolTip="开始日期，如 2026-11-01"/>
+                            <TextBlock Text="~" Margin="8,0" VerticalAlignment="Center" Foreground="{StaticResource TextDim}"/>
+                            <TextBox x:Name="ToBox" Style="{StaticResource DarkTextBox}" Width="104" BorderBrush="{StaticResource Frame}" ToolTip="结束日期（含当天），如 2026-11-30"/>
+                            <Button Style="{StaticResource GhostButton}" Content="应用" Padding="12,2" Margin="10,0,0,0" Click="ApplyCustomRange_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="CumInfo" DockPanel.Dock="Top" Margin="0,0,0,8" Foreground="{StaticResource TextDim}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                        <Grid>
                         <DataGrid x:Name="CumGrid" Style="{StaticResource HexGrid}" IsReadOnly="True">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Width="50" CellTemplate="{StaticResource RankBadge}"/>
@@ -175,6 +190,9 @@
                                 </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
+                            <TextBlock x:Name="CumEmpty" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextMute}" Text="这个时间范围内还没有对局"/>
+                        </Grid>
                     </DockPanel>
                 </TabItem>
 

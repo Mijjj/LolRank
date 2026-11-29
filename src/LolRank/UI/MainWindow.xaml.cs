@@ -45,6 +45,8 @@ public partial class MainWindow : Window
 
         LoadSettingsToUi();
         RefreshAll(null);
+        // 切到「累计」页时重算一次：程序跨过午夜还开着时，「今天」要跟着变
+        Tabs.SelectionChanged += (_, e) => { if (e.Source == Tabs && Tabs.SelectedIndex == 1) RefreshCumulative(); };
         UpdateStatus();
 
         if (!live) return;
@@ -182,11 +184,9 @@ public partial class MainWindow : Window
         var games = _svc.CumulativeGames().ToList();
         var premadeOnly = _svc.Settings.CumulativePremadeOnly;
         CumGrid.ItemsSource = Scoring.Cumulative(games, premadeOnly);
-        var since = _svc.Settings.CumulativeSince == DateTime.MinValue
-            ? "全部历史"
-            : $"{_svc.Settings.CumulativeSince:MM-dd HH:mm} 之后";
         var unknown = premadeOnly ? games.Count(g => !g.PartyKnown) : 0;
-        CumInfo.Text = $"统计范围：{since} · 共 {games.Count} 局" + (unknown > 0 ? $"（其中 {unknown} 局没有组队信息，只算你自己）" : "");
+        CumInfo.Text = $"统计范围：{RangeText()} · 共 {games.Count} 局" + (unknown > 0 ? $"（其中 {unknown} 局没有组队信息，只算你自己）" : "");
+        CumEmpty.Visibility = games.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void HistoryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -235,12 +235,52 @@ public partial class MainWindow : Window
         RefreshCumulative();
     }
 
-    private void ResetCumulative_Click(object sender, RoutedEventArgs e)
+    private string RangeText()
     {
-        if (MessageBox.Show("从现在开始重新累计？（历史对局不会删除）", "LolRank", MessageBoxButton.OKCancel) != MessageBoxResult.OK)
-            return;
-        _svc.Settings.CumulativeSince = DateTime.Now;
+        var (from, to) = _svc.CumulativeWindow();
+        string D(DateTime d) => d.Year == DateTime.Today.Year ? $"{d:MM-dd}" : $"{d:yyyy-MM-dd}";
+        if (from == DateTime.MinValue && to == DateTime.MaxValue) return "全部对局";
+        if (from == DateTime.MinValue) return $"{D(to.AddDays(-1))} 及以前";
+        if (to == DateTime.MaxValue) return $"{D(from)} 起";
+        var last = to.AddDays(-1);
+        return from == last ? D(from) : $"{D(from)} ~ {D(last)}";
+    }
+
+    private void Range_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string range }) return;
+        CustomRangePanel.Visibility = range == "Custom" ? Visibility.Visible : Visibility.Collapsed;
+        if (range == "Custom")
+        {
+            // 第一次打开自定义：默认填本月 1 号到今天
+            FromBox.Text = (_svc.Settings.CumulativeFrom ?? new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).ToString("yyyy-MM-dd");
+            ToBox.Text = (_svc.Settings.CumulativeTo ?? DateTime.Today).ToString("yyyy-MM-dd");
+            _svc.Settings.CumulativeFrom ??= DateTime.Parse(FromBox.Text);
+            _svc.Settings.CumulativeTo ??= DateTime.Parse(ToBox.Text);
+        }
+        if (!IsLoaded && _svc.Settings.CumulativeRange == range) return;
+        _svc.Settings.CumulativeRange = range;
         _svc.SaveSettings();
+        RefreshCumulative();
+    }
+
+    private void ApplyCustomRange_Click(object sender, RoutedEventArgs e)
+    {
+        var fmt = new[] { "yyyy-MM-dd", "yyyy-M-d", "yyyy/MM/dd", "yyyy/M/d", "yyyyMMdd" };
+        bool Parse(string s, out DateTime d) => DateTime.TryParseExact(s.Trim(), fmt,
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d);
+        if (!Parse(FromBox.Text, out var from) || !Parse(ToBox.Text, out var to))
+        {
+            CumInfo.Text = "日期格式不对，请填 2026-11-01 这样的格式";
+            return;
+        }
+        if (to < from) (from, to) = (to, from);
+        _svc.Settings.CumulativeFrom = from;
+        _svc.Settings.CumulativeTo = to;
+        _svc.Settings.CumulativeRange = "Custom";
+        _svc.SaveSettings();
+        FromBox.Text = from.ToString("yyyy-MM-dd");
+        ToBox.Text = to.ToString("yyyy-MM-dd");
         RefreshCumulative();
     }
 
@@ -252,6 +292,10 @@ public partial class MainWindow : Window
         AutoOcrBox.IsChecked = _svc.Settings.OcrAutoSeconds > 0;
         ShowCardBox.IsChecked = _svc.Settings.ShowResultCard;
         PremadeOnlyBox.IsChecked = _svc.Settings.CumulativePremadeOnly;
+        foreach (var rb in RangePanel.Children.OfType<RadioButton>())
+            if ((string)rb.Tag == _svc.Settings.CumulativeRange) rb.IsChecked = true;
+        if (RangePanel.Children.OfType<RadioButton>().All(rb => rb.IsChecked != true))
+            ((RadioButton)RangePanel.Children[0]).IsChecked = true;
         CardTopRight.IsChecked = _svc.Settings.CardPosition == "TopRight";
         CardRemember.IsChecked = _svc.Settings.CardPosition == "Remember";
         CardAboveWeGame.IsChecked = CardTopRight.IsChecked != true && CardRemember.IsChecked != true;

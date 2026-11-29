@@ -33,6 +33,21 @@ public static class UiPreview
             }
             main.Close();
 
+            // 累计页的几种时间范围（只改内存里的设置，不保存）
+            var savedRange = svc.Settings.CumulativeRange;
+            foreach (var range in new[] { "Today", "Last7", "Custom" })
+            {
+                svc.Settings.CumulativeRange = range;
+                if (range == "Custom") (svc.Settings.CumulativeFrom, svc.Settings.CumulativeTo) = (new DateTime(2026, 11, 1), new DateTime(2026, 11, 30));
+                var w = new MainWindow(svc, live: false) { Left = -20000, Top = -20000, ShowActivated = false };
+                w.Show();
+                w.Tabs.SelectedIndex = 1;
+                await Settle();
+                Save((FrameworkElement)w.Content, $"ui-cumulative-{range}.png", w.Background);
+                w.Close();
+            }
+            svc.Settings.CumulativeRange = savedRange;
+
             GameResult? last;
             lock (svc.History) last = svc.History.Games.OrderByDescending(g => g.Time).FirstOrDefault();
             if (last != null)
