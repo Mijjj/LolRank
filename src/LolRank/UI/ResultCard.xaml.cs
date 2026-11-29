@@ -124,9 +124,6 @@ public partial class ResultCard : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private void Details_Click(object sender, RoutedEventArgs e)
-    {
-        DetailsRequested?.Invoke();
-        Close();
-    }
+    /// <summary>打开主窗口查看这局；悬浮卡保留（用户自己点 × 或下一局开始时才关）。</summary>
+    private void Details_Click(object sender, RoutedEventArgs e) => DetailsRequested?.Invoke();
 }
