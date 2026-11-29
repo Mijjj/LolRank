@@ -60,7 +60,8 @@ public static class ScreenCapture
     {
         if (w.Pid == (uint)Environment.ProcessId) return false;
         var n = w.Process.ToLowerInvariant();
-        return n.StartsWith("wegame") || n.StartsWith("tgp") || n.Contains("lolhelper")
+        // pallas：WeGame 的游戏助手进程，对局结束后右下角弹出的「队友 / 评价」窗口就是它
+        return n.StartsWith("wegame") || n.StartsWith("tgp") || n.Contains("lolhelper") || n == "pallas"
                || w.Title.Contains("WeGame", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -71,7 +72,7 @@ public static class ScreenCapture
         var shots = new List<Shot>();
         foreach (var w in all.Where(IsWeGame))
         {
-            if (w.Bounds.Width < 500 || w.Bounds.Height < 300) continue;
+            if (w.Bounds.Width < 300 || w.Bounds.Height < 300) continue;
             var bmp = new Bitmap(w.Bounds.Width, w.Bounds.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
             {
@@ -110,13 +111,17 @@ public static class ScreenCapture
             g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
             MaskOwnWindows(g, b.Location);
         }
-        return new Shot($"整个屏幕 {b.Width}x{b.Height}（已遮住 LolRank 窗口）", bmp);
+        return new Shot($"整个屏幕 {b.Width}x{b.Height}（已遮住 LolRank 和 LoL 客户端）", bmp);
     }
 
-    /// <summary>把 LolRank 自己的窗口涂黑，免得把自己表格里的名字和分数当成 WeGame 的。</summary>
+    /// <summary>
+    /// 把 LolRank 自己的窗口和 LoL 客户端涂黑：前者有我们自己的表格，后者的记分板（伤害、战损比）
+    /// 都会被误当成 WeGame 评价。
+    /// </summary>
     private static void MaskOwnWindows(Graphics g, Point origin)
     {
-        foreach (var w in TopWindows().Where(w => w.Pid == (uint)Environment.ProcessId))
+        foreach (var w in TopWindows().Where(w => w.Pid == (uint)Environment.ProcessId
+                                                  || w.Process.StartsWith("LeagueClient", StringComparison.OrdinalIgnoreCase)))
         {
             var r = w.Bounds;
             r.Offset(-origin.X, -origin.Y);

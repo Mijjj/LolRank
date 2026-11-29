@@ -86,18 +86,22 @@ public static class WeGameOcr
     {
         var report = new StringBuilder();
         var shots = ScreenCapture.CaptureWeGameWindows(report);
-        if (includeScreen || shots.Count == 0)
-        {
-            if (shots.Count == 0) report.AppendLine("没有找到 WeGame 窗口（见上方窗口列表），改为截取整个屏幕");
-            shots.Add(ScreenCapture.CaptureScreen());
-        }
+        if (shots.Count == 0) report.AppendLine("没有找到 WeGame 窗口（见上方窗口列表）");
 
         MatchResult? best = null;
         Bitmap? bestImage = null;
         try
         {
-            foreach (var shot in shots)
+            for (var si = 0; si < shots.Count + 1; si++)
             {
+                // WeGame 窗口都没认出人时，手动识别再退回到整个屏幕
+                if (si == shots.Count)
+                {
+                    if (!includeScreen || best is { Scores.Count: > 0 }) break;
+                    report.AppendLine("改为截取整个屏幕");
+                    shots.Add(ScreenCapture.CaptureScreen());
+                }
+                var shot = shots[si];
                 MatchResult r;
                 try
                 {
@@ -292,8 +296,12 @@ public static class WeGameOcr
             if (s != null) return (s.Value, i);
         }
 
-        // 没有数据行特征（版式不同）：退回到名字行里最右边的小数
-        var tok = rows[idx].Tokens.LastOrDefault(t => pattern.IsMatch(t.Text));
+        // 没有数据行特征：WeGame 结算弹窗的版式「名字 … 评价」。
+        // 取名字行（以及上下错开不到一行高的文字块）里最右边的小数；带逗号的（伤害等）不算。
+        var tok = rows.Where(r => Math.Abs(r.CenterY - rows[idx].CenterY) <= h * 0.8f)
+            .SelectMany(r => r.Tokens)
+            .Where(t => !t.Text.Contains(',') && pattern.IsMatch(t.Text))
+            .OrderBy(t => t.Box.Left).LastOrDefault();
         if (tok != null && TryParse(pattern.Match(tok.Text).Groups[1].Value, out var v)) return (v, idx);
         return null;
     }
@@ -335,7 +343,7 @@ public static class WeGameOcr
         var parts = new List<string>();
         for (var k = tail.Count - 1; k >= 0; k--)
         {
-            var t = tail[k].Replace(" ", "").Replace('·', '.').Replace(',', '.');
+            var t = tail[k].Replace(" ", "").Replace('·', '.'); // 逗号是千位分隔符，不能当小数点
             if (!NumericOnly.IsMatch(t)) break;
             parts.Insert(0, t);
             if (parts.Sum(x => x.Count(char.IsDigit)) >= 3) break;
