@@ -28,6 +28,9 @@ public sealed class GameService
     {
         Settings = Store.Load<Settings>("settings.json");
         History = Store.Load<History>("history.json");
+        // 旧版默认正则会把 “54.8k” 里的 54.8 当成评分
+        if (Settings.ScorePattern == @"(?<![\d.])(\d{1,2}\.\d{1,2})(?![\d.%])")
+            Settings.ScorePattern = Settings.DefaultScorePattern;
         SaveSettings();
     }
 
@@ -209,7 +212,7 @@ public sealed class GameService
             Dictionary<int, double> best = new();
             while (DateTime.Now < deadline)
             {
-                await Task.Delay(5000);
+                await Task.Delay(10000); // 一次 OCR 要几秒，别太频繁
                 if (g.WegameStatus == "评分已手动修改") return;
                 var r = await RecognizeOnceAsync(g, includeScreen: false);
                 if (r == null) continue;

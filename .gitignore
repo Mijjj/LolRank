@@ -3,3 +3,4 @@ obj/
 *.user
 .vs/
 publish/
+src/LolRank/models/*.onnx

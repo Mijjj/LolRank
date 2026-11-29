@@ -14,7 +14,9 @@ public sealed class Settings
     public int OcrAutoSeconds { get; set; } = 180;
 
     /// <summary>OCR 文本中评分的正则（第 1 个分组为数值）。</summary>
-    public string ScorePattern { get; set; } = @"(?<![\d.])(\d{1,2}\.\d{1,2})(?![\d.%])";
+    public string ScorePattern { get; set; } = DefaultScorePattern;
+
+    public const string DefaultScorePattern = @"(?<![\d.])(\d{1,2}\.\d{1,2})(?![\d.%kK万wW])";
 
     /// <summary>累计榜从这个时间之后的对局开始算。</summary>
     public DateTime CumulativeSince { get; set; } = DateTime.MinValue;

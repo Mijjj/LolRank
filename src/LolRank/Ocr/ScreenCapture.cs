@@ -6,7 +6,7 @@ using System.Text;
 
 namespace LolRank.Ocr;
 
-/// <summary>截取 WeGame 的窗口（包括被遮挡的窗口），失败时可截整个屏幕。</summary>
+/// <summary>截取 WeGame 的窗口（被遮挡也能截）；或截整个屏幕（会把 LolRank 自己的窗口涂黑）。</summary>
 public static class ScreenCapture
 {
     public sealed record Shot(string Source, Bitmap Image) : IDisposable
@@ -29,57 +29,74 @@ public static class ScreenCapture
 
     private const uint PwRenderFullContent = 2;
 
-    private static bool IsWeGameProcess(string name)
-    {
-        var n = name.ToLowerInvariant();
-        return n.StartsWith("wegame") || n.StartsWith("tgp") || n.Contains("lolhelper");
-    }
+    private sealed record Win(IntPtr Handle, uint Pid, string Process, string Title, Rectangle Bounds);
 
-    /// <summary>WeGame 所有可见、未最小化、足够大的顶层窗口。</summary>
-    public static List<Shot> CaptureWeGameWindows()
+    private static List<Win> TopWindows()
     {
-        var pids = new HashSet<uint>();
+        var names = new Dictionary<uint, string>();
         foreach (var p in Process.GetProcesses())
         {
-            try { if (IsWeGameProcess(p.ProcessName)) pids.Add((uint)p.Id); }
+            try { names[(uint)p.Id] = p.ProcessName; }
             catch { }
             finally { p.Dispose(); }
         }
 
-        var shots = new List<Shot>();
-        if (pids.Count == 0) return shots;
-
-        var handles = new List<IntPtr>();
+        var list = new List<Win>();
         EnumWindows((h, _) =>
         {
+            if (!IsWindowVisible(h) || IsIconic(h)) return true;
+            if (!GetWindowRect(h, out var r)) return true;
             GetWindowThreadProcessId(h, out var pid);
-            if (pids.Contains(pid) && IsWindowVisible(h) && !IsIconic(h)) handles.Add(h);
-            return true;
-        }, IntPtr.Zero);
-
-        foreach (var h in handles)
-        {
-            if (!GetWindowRect(h, out var r)) continue;
-            int w = r.Right - r.Left, ht = r.Bottom - r.Top;
-            if (w < 500 || ht < 300) continue;
-
             var title = new StringBuilder(256);
             GetWindowText(h, title, title.Capacity);
-            var bmp = new Bitmap(w, ht, PixelFormat.Format32bppArgb);
+            list.Add(new Win(h, pid, names.GetValueOrDefault(pid, "?"), title.ToString(),
+                Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom)));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    private static bool IsWeGame(Win w)
+    {
+        if (w.Pid == (uint)Environment.ProcessId) return false;
+        var n = w.Process.ToLowerInvariant();
+        return n.StartsWith("wegame") || n.StartsWith("tgp") || n.Contains("lolhelper")
+               || w.Title.Contains("WeGame", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>WeGame 所有可见、未最小化、足够大的顶层窗口。找不到时把所有窗口写进 report 方便排查。</summary>
+    public static List<Shot> CaptureWeGameWindows(StringBuilder report)
+    {
+        var all = TopWindows();
+        var shots = new List<Shot>();
+        foreach (var w in all.Where(IsWeGame))
+        {
+            if (w.Bounds.Width < 500 || w.Bounds.Height < 300) continue;
+            var bmp = new Bitmap(w.Bounds.Width, w.Bounds.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
             {
                 var hdc = g.GetHdc();
-                try { PrintWindow(h, hdc, PwRenderFullContent); }
+                try { PrintWindow(w.Handle, hdc, PwRenderFullContent); }
                 finally { g.ReleaseHdc(hdc); }
             }
 
             // 部分窗口 PrintWindow 拿到的是黑图，退回到从屏幕上复制（要求窗口在前台可见）
+            var how = "PrintWindow";
             if (IsBlank(bmp))
             {
                 using var g = Graphics.FromImage(bmp);
-                g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(w, ht));
+                g.CopyFromScreen(w.Bounds.Left, w.Bounds.Top, 0, 0, w.Bounds.Size);
+                MaskOwnWindows(g, w.Bounds.Location);
+                how = "屏幕复制";
             }
-            shots.Add(new Shot($"WeGame 窗口「{title}」{w}x{ht}", bmp));
+            shots.Add(new Shot($"WeGame 窗口「{w.Title}」({w.Process}) {w.Bounds.Width}x{w.Bounds.Height} {how}", bmp));
+        }
+
+        if (shots.Count == 0)
+        {
+            report.AppendLine("可见窗口列表（进程 / 标题 / 大小）：");
+            foreach (var w in all.Where(w => w.Bounds.Width >= 300 && w.Bounds.Height >= 200))
+                report.AppendLine($"  {w.Process} / 「{w.Title}」 / {w.Bounds}");
         }
         return shots;
     }
@@ -88,8 +105,23 @@ public static class ScreenCapture
     {
         var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
         var bmp = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
-        return new Shot($"整个屏幕 {b.Width}x{b.Height}", bmp);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
+            MaskOwnWindows(g, b.Location);
+        }
+        return new Shot($"整个屏幕 {b.Width}x{b.Height}（已遮住 LolRank 窗口）", bmp);
+    }
+
+    /// <summary>把 LolRank 自己的窗口涂黑，免得把自己表格里的名字和分数当成 WeGame 的。</summary>
+    private static void MaskOwnWindows(Graphics g, Point origin)
+    {
+        foreach (var w in TopWindows().Where(w => w.Pid == (uint)Environment.ProcessId))
+        {
+            var r = w.Bounds;
+            r.Offset(-origin.X, -origin.Y);
+            g.FillRectangle(Brushes.Black, r);
+        }
     }
 
     private static bool IsBlank(Bitmap bmp)

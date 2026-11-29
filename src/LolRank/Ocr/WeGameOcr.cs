@@ -1,20 +1,22 @@
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using LolRank.Core;
-using Windows.Globalization;
-using Windows.Graphics.Imaging;
-using Windows.Media.Ocr;
+using RapidOcrNet;
+using SkiaSharp;
 
 namespace LolRank.Ocr;
 
 /// <summary>
-/// 用 Windows 自带 OCR 识别 WeGame 战绩页上的评分。
-/// 做法：把识别出的文字按行聚合；用 LCU 拿到的队友名字（或英雄名）定位每个人所在的行，
-/// 再在这一行里找形如 “8.6” 的小数作为评分。
+/// 用 PaddleOCR（PP-OCRv5，经 RapidOcrNet / ONNX Runtime 推理）识别 WeGame 战绩详情页上的「评价」。
+///
+/// WeGame 详情页每个玩家一行：名字#tag、装备图标、KDA「16 / 12 / 30」、金钱「21.72k」、英雄伤害「54.8k」、评价「8.5」。
+/// 做法：
+/// 1. 识别出的文字块按纵坐标聚成行；
+/// 2. 用队友的名字（含 #tag）或英雄名找到每个人所在的行；
+/// 3. 在附近找到「数据行」（含 KDA 或 xx.xk），取它最右边的数字作为评价。
 /// </summary>
 public static class WeGameOcr
 {
@@ -41,24 +43,57 @@ public static class WeGameOcr
 
     private const double MatchThreshold = 0.6;
 
-    /// <summary>截图 → OCR → 匹配。返回匹配人数最多的一张截图的结果。</summary>
-    public static async Task<MatchResult> RecognizeAsync(GameResult game, Regex scorePattern, bool includeScreen)
+    private static readonly Regex KNumber = new(@"\d[\d.,]*\s*[kK万wW]", RegexOptions.Compiled);
+    private static readonly Regex Kda = new(@"\d+\s*/\s*\d+\s*/\s*\d+", RegexOptions.Compiled);
+    private static readonly Regex NumericOnly = new(@"^[\d.]+$", RegexOptions.Compiled);
+
+    // ---------------- 引擎 ----------------
+
+    private static RapidOcr? _engine;
+    private static readonly object EngineLock = new();
+
+    private static RapidOcr Engine
     {
-        ScoreHint = scorePattern;
-        return await RecognizeCoreAsync(game, scorePattern, includeScreen);
+        get
+        {
+            lock (EngineLock)
+            {
+                if (_engine != null) return _engine;
+                var dir = Path.Combine(AppContext.BaseDirectory, "models", "v5");
+                var det = Path.Combine(dir, "ch_PP-OCRv5_mobile_det.onnx");
+                var cls = Path.Combine(dir, "ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx");
+                var rec = Path.Combine(dir, "ch_PP-OCRv5_rec_mobile.onnx");
+                var keys = Path.Combine(dir, "ppocrv5_dict.txt");
+                foreach (var f in new[] { det, cls, rec, keys })
+                    if (!File.Exists(f))
+                        throw new FileNotFoundException($"缺少 OCR 模型文件 {f}（models 文件夹要和 LolRank.exe 放在一起）");
+                var e = new RapidOcr();
+                e.InitModels(det, cls, rec, keys);
+                _engine = e;
+                Log.Info("PaddleOCR (PP-OCRv5) 模型已加载");
+                return e;
+            }
+        }
     }
 
-    /// <summary>逐行重试时用来判断“这一行有没有认出评分”。</summary>
-    public static Regex ScoreHint = new(@"(?<![\d.])(\d{1,2}\.\d{1,2})(?![\d.%])");
+    // ---------------- 入口 ----------------
 
-    private static async Task<MatchResult> RecognizeCoreAsync(GameResult game, Regex scorePattern, bool includeScreen)
+    /// <summary>截图 → OCR → 匹配。返回匹配人数最多的一张截图的结果。</summary>
+    public static Task<MatchResult> RecognizeAsync(GameResult game, Regex scorePattern, bool includeScreen) =>
+        Task.Run(() => Recognize(game, scorePattern, includeScreen));
+
+    private static MatchResult Recognize(GameResult game, Regex scorePattern, bool includeScreen)
     {
-        var shots = ScreenCapture.CaptureWeGameWindows();
-        if (includeScreen || shots.Count == 0) shots.Add(ScreenCapture.CaptureScreen());
+        var report = new StringBuilder();
+        var shots = ScreenCapture.CaptureWeGameWindows(report);
+        if (includeScreen || shots.Count == 0)
+        {
+            if (shots.Count == 0) report.AppendLine("没有找到 WeGame 窗口（见上方窗口列表），改为截取整个屏幕");
+            shots.Add(ScreenCapture.CaptureScreen());
+        }
 
         MatchResult? best = null;
         Bitmap? bestImage = null;
-        var report = new StringBuilder();
         try
         {
             foreach (var shot in shots)
@@ -66,16 +101,17 @@ public static class WeGameOcr
                 MatchResult r;
                 try
                 {
-                    var rows = await OcrRowsAsync(shot.Image, game.Players);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var rows = OcrRows(shot.Image);
                     r = Match(rows, game.Players, scorePattern);
+                    report.AppendLine($"### {shot.Source}：匹配到 {r.Scores.Count} 人（OCR {sw.ElapsedMilliseconds} ms）");
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not FileNotFoundException)
                 {
                     report.AppendLine($"### {shot.Source}：识别出错 {ex.Message}");
                     Log.Warn($"OCR {shot.Source} 出错: {ex.Message}");
                     continue;
                 }
-                report.AppendLine($"### {shot.Source}：匹配到 {r.Scores.Count} 人");
                 report.AppendLine(r.Report);
                 if (best == null || r.Scores.Count > best.Scores.Count)
                 {
@@ -87,7 +123,7 @@ public static class WeGameOcr
             // 留一份调试文件，方便核对识别效果
             try
             {
-                bestImage?.Save(Store.PathOf("ocr-last.png"), ImageFormat.Png);
+                (bestImage ?? shots.LastOrDefault()?.Image)?.Save(Store.PathOf("ocr-last.png"), ImageFormat.Png);
                 File.WriteAllText(Store.PathOf("ocr-last.txt"), report.ToString());
             }
             catch { }
@@ -104,297 +140,79 @@ public static class WeGameOcr
 
     // ---------------- OCR ----------------
 
-    private static OcrEngine CreateEngine() =>
-        OcrEngine.TryCreateFromLanguage(new Language("zh-Hans-CN"))
-        ?? OcrEngine.TryCreateFromUserProfileLanguages()
-        ?? throw new InvalidOperationException("系统没有中文 OCR 语言包（设置 → 时间和语言 → 语言 → 中文 → 可选功能 → 光学字符识别）");
-
-    /// <param name="players">只对可能是这些玩家的行做逐行补识别（为空则全部行），大截图时省很多时间。</param>
-    public static async Task<List<Row>> OcrRowsAsync(Bitmap image, IList<PlayerRow>? players = null)
+    public static List<Row> OcrRows(Bitmap image)
     {
-        var engine = CreateEngine();
-        var rows = GroupRows(await OcrWordsAsync(engine, image, new Rectangle(0, 0, image.Width, image.Height), 2.0));
-
-        // 整图识别时，离得远的列（比如最右边的评分）经常被漏掉。
-        // 对每一行再单独裁一条横条识别一次，取识别出字更多的结果。
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var r = rows[i];
-            if (players != null && !players.Any(p => PlayerSimilarity(p, r.Compact) >= MatchThreshold)) continue;
-            var top = (int)Math.Max(0, r.CenterY - r.Height * 1.1f);
-            var bottom = (int)Math.Min(image.Height, r.CenterY + r.Height * 1.1f);
-            if (bottom - top < 6) continue;
-            var crop = new Rectangle(0, top, image.Width, bottom - top);
-            // 依次尝试：原图放大 3 倍 → 灰度反色增强 → 放大 4 倍；某次认出评分就停
-            foreach (var (enhance, scale) in new[] { (false, 3.0), (true, 3.0), (true, 4.0), (false, 1.5) })
-            {
-                var band = GroupRows(await OcrWordsAsync(engine, image, crop, scale, enhance));
-                var best = band.OrderBy(b => Math.Abs(b.CenterY - r.CenterY)).FirstOrDefault();
-                if (best == null) continue;
-                var bestHas = HasScore(best);
-                if (bestHas && !HasScore(rows[i]) || !HasScore(rows[i]) && CharCount(best) > CharCount(rows[i]))
-                    rows[i] = best;
-                if (HasScore(rows[i])) break;
-            }
-            if (!HasScore(rows[i])) await RecoverIsolatedAsync(engine, image, crop, rows[i]);
-        }
-        return rows;
-    }
-
-    /// <summary>
-    /// 兜底：按像素找出这一行里没被识别到的文字块（比如孤立在右边的短数字），逐块单独识别。
-    /// </summary>
-    private static async Task RecoverIsolatedAsync(OcrEngine zhEngine, Bitmap image, Rectangle band, Row row)
-    {
-        // 中文引擎对孤立的纯数字几乎不出结果，补漏优先用英文引擎
-        var engines = new List<OcrEngine>();
-        if (OcrEngine.TryCreateFromLanguage(new Language("en-US")) is { } en) engines.Add(en);
-        engines.Add(zhEngine);
-        var bg = image.GetPixel(Math.Max(0, band.Right - 2), band.Top + band.Height / 2);
-        float Luma(Color c) => (0.299f * c.R + 0.587f * c.G + 0.114f * c.B) / 255f;
-        var bgL = Luma(bg);
-
-        var ink = new bool[band.Width];
-        for (var x = 0; x < band.Width; x++)
-        for (var y = band.Top; y < band.Bottom; y += 2)
-            if (Math.Abs(Luma(image.GetPixel(band.Left + x, y)) - bgL) > 0.25f) { ink[x] = true; break; }
-
-        var gap = (int)Math.Max(8, row.Height * 1.5f);
-        var segments = new List<(int start, int end)>();
-        int? segStart = null;
-        var lastInk = -1;
-        for (var x = 0; x < band.Width; x++)
-        {
-            if (!ink[x]) continue;
-            if (segStart == null) segStart = x;
-            else if (x - lastInk > gap) { segments.Add((segStart.Value, lastInk)); segStart = x; }
-            lastInk = x;
-        }
-        if (segStart != null) segments.Add((segStart.Value, lastInk));
-
-        var pad = (int)Math.Max(4, row.Height * 0.6f);
-        var added = false;
-        foreach (var (s0, s1) in segments)
-        {
-            float left = band.Left + s0, right = band.Left + s1;
-            if (row.Tokens.Any(t => t.Box.Right > left - 2 && t.Box.Left < right + 2)) continue; // 已识别
-            var x0 = Math.Max(0, (int)left - pad);
-            var x1 = Math.Min(image.Width, (int)right + pad);
-            var crop = new Rectangle(x0, band.Top, x1 - x0, band.Height);
-            var found = false;
-            foreach (var engine in engines)
-            foreach (var (enhance, scale) in new[] { (true, 4.0), (false, 4.0), (true, 2.0) })
-            {
-                if (found) break;
-                var words = await OcrWordsAsync(engine, image, crop, scale, enhance, margin: (int)(row.Height * 3));
-                Log.Debug($"OCR 补漏 [{crop}] enhance={enhance} x{scale}: {string.Join(" ", words.Select(w => w.Text))}");
-                if (words.Count == 0) continue;
-                var text = string.Concat(words.OrderBy(w => w.Box.Left).Select(w => w.Text));
-                if (!ScoreHint.IsMatch(text)) continue;
-                row.Tokens.Add(new Token { Text = text, Box = words.Select(w => w.Box).Aggregate(RectangleF.Union) });
-                found = added = true;
-            }
-        }
-        if (added)
-        {
-            var sorted = row.Tokens.OrderBy(t => t.Box.Left).ToList();
-            row.Tokens.Clear();
-            row.Tokens.AddRange(sorted);
-        }
-    }
-
-    private static int CharCount(Row r) => r.Tokens.Sum(t => t.Text.Length);
-
-    private static bool HasScore(Row r) => r.Tokens.Any(t => ScoreHint.IsMatch(t.Text));
-
-    /// <summary>识别 image 中 crop 区域，坐标换算回原图。</summary>
-    private static async Task<List<Token>> OcrWordsAsync(OcrEngine engine, Bitmap image, Rectangle crop, double maxScale,
-        bool enhance = false, int margin = 0)
-    {
-        // 引擎对图片边长有上限（常见为 2600px）。放大后放不下就切成有重叠的小块分别识别，
-        // 而不是整体缩小（4K 截图整体缩小后小字基本认不出来）。
-        var limit = OcrEngine.MaxImageDimension - 2;
-        var scale = maxScale;
-        var tile = (int)(limit / scale) - 2 * margin;
-        if (tile < 200)
-        {
-            // 放大倍数太大，连一块都放不下：降低倍数
-            scale = Math.Max(0.5, limit / (double)(200 + 2 * margin));
-            tile = (int)(limit / scale) - 2 * margin;
-        }
-        if (crop.Width <= tile && crop.Height <= tile)
-            return await OcrSingleAsync(engine, image, crop, scale, enhance, margin);
-
-        var overlap = Math.Min(tile / 5, 300);
-        var step = tile - overlap;
-        var all = new List<Token>();
-        for (var y = crop.Top; ; y += step)
-        {
-            var hgt = Math.Min(tile, crop.Bottom - y);
-            for (var x = crop.Left; ; x += step)
-            {
-                var wid = Math.Min(tile, crop.Right - x);
-                foreach (var t in await OcrSingleAsync(engine, image, new Rectangle(x, y, wid, hgt), scale, enhance, margin))
-                {
-                    // 重叠区里同一个词会被认两次（其中一次可能被切断）：保留面积大的那个
-                    var dup = all.FindIndex(o => IoU(o.Box, t.Box) > 0.3f);
-                    if (dup < 0) all.Add(t);
-                    else if (Area(t.Box) > Area(all[dup].Box)) all[dup] = t;
-                }
-                if (x + wid >= crop.Right) break;
-            }
-            if (y + hgt >= crop.Bottom) break;
-        }
-        return all;
-    }
-
-    private static float Area(RectangleF r) => r.Width * r.Height;
-
-    private static float IoU(RectangleF a, RectangleF b)
-    {
-        var i = RectangleF.Intersect(a, b);
-        if (i.IsEmpty) return 0;
-        var inter = Area(i);
-        return inter / Math.Min(Area(a), Area(b));
-    }
-
-    private static async Task<List<Token>> OcrSingleAsync(OcrEngine engine, Bitmap image, Rectangle crop, double scale,
-        bool enhance, int margin)
-    {
-        // 放大小字能明显提高识别率，但不能超过引擎的最大尺寸
-        int w = Math.Max(1, (int)(crop.Width * scale)), h = Math.Max(1, (int)(crop.Height * scale));
-        // margin：四周补一圈背景色，小块文字单独识别时引擎需要留白
-        var m = (int)(margin * scale);
-        using var scaled = new Bitmap(w + 2 * m, h + 2 * m, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(scaled))
-        {
-            g.TranslateTransform(m, m);
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            if (enhance)
-            {
-                // 灰度化；深色背景时反色成白底黑字，并拉高对比度
-                var dark = AverageLuma(image, crop) < 0.5f;
-                var k = dark ? -1.6f : 1.6f;
-                var t = dark ? 1.3f : -0.3f;
-                float r = 0.299f * k, gg = 0.587f * k, b = 0.114f * k;
-                var cm = new ColorMatrix(new[]
-                {
-                    new[] { r, r, r, 0, 0 },
-                    new[] { gg, gg, gg, 0, 0 },
-                    new[] { b, b, b, 0, 0 },
-                    new[] { 0f, 0, 0, 1, 0 },
-                    new[] { t, t, t, 0, 1 },
-                });
-                using var ia = new ImageAttributes();
-                ia.SetColorMatrix(cm);
-                g.DrawImage(image, new Rectangle(0, 0, w, h), crop.X, crop.Y, crop.Width, crop.Height, GraphicsUnit.Pixel, ia);
-            }
-            else
-            {
-                g.DrawImage(image, new Rectangle(0, 0, w, h), crop, GraphicsUnit.Pixel);
-            }
-            if (m > 0)
-            {
-                // 边距填成（处理后的）背景色
-                g.ResetTransform();
-                using var bgBrush = new SolidBrush(scaled.GetPixel(m + 1, m + 1));
-                g.FillRectangle(bgBrush, 0, 0, w + 2 * m, m);
-                g.FillRectangle(bgBrush, 0, h + m, w + 2 * m, m);
-                g.FillRectangle(bgBrush, 0, m, m, h);
-                g.FillRectangle(bgBrush, w + m, m, m, h);
-            }
-        }
-
-        if (margin > 0 && Environment.GetEnvironmentVariable("LOLRANK_OCR_DEBUG") == "1")
-            scaled.Save(Store.PathOf($"ocr-debug-{crop.X}-{crop.Y}-{enhance}-{scale:0.#}.png"), ImageFormat.Png);
+        // 小图放大一倍：检测器对 12px 左右的小字容易漏
+        var scale = Math.Max(image.Width, image.Height) < 1800 ? 2f : 1f;
         using var ms = new MemoryStream();
-        scaled.Save(ms, ImageFormat.Png);
-        ms.Position = 0;
-        var decoder = await BitmapDecoder.CreateAsync(ms.AsRandomAccessStream());
-        using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-        var result = await engine.RecognizeAsync(soft);
-
-        var words = new List<Token>();
-        foreach (var line in result.Lines)
-        foreach (var word in line.Words)
+        if (scale == 1f)
         {
-            var b = word.BoundingRect;
-            words.Add(new Token
+            image.Save(ms, ImageFormat.Png);
+        }
+        else
+        {
+            using var big = new Bitmap(image, (int)(image.Width * scale), (int)(image.Height * scale));
+            big.Save(ms, ImageFormat.Png);
+        }
+        ms.Position = 0;
+        using var sk = SKBitmap.Decode(ms);
+
+        var options = RapidOcrOptions.Default with
+        {
+            ImgResize = Math.Min(Math.Max(sk.Width, sk.Height), 2048), // 默认 1024 会把 4K 截图缩得太小，2048 兼顾速度
+            DoAngle = false,                                           // 截图里的字都是正的
+        };
+
+        OcrResult result;
+        lock (EngineLock)
+        {
+            var engine = Engine;
+            result = engine.Detect(sk, options);
+        }
+
+        var tokens = new List<Token>();
+        foreach (var block in result.TextBlocks)
+        {
+            if (string.IsNullOrWhiteSpace(block.Text)) continue;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var p in block.BoxPoints)
             {
-                Text = ToHalfWidth(word.Text),
-                Box = new RectangleF((float)(crop.X + (b.X - m) / scale), (float)(crop.Y + (b.Y - m) / scale),
-                    (float)(b.Width / scale), (float)(b.Height / scale)),
+                x0 = Math.Min(x0, p.X); y0 = Math.Min(y0, p.Y);
+                x1 = Math.Max(x1, p.X); y1 = Math.Max(y1, p.Y);
+            }
+            tokens.Add(new Token
+            {
+                Text = ToHalfWidth(block.Text.Trim()),
+                Box = new RectangleF(x0 / scale, y0 / scale, (x1 - x0) / scale, (y1 - y0) / scale),
             });
         }
-        return words;
+        return GroupRows(tokens);
     }
 
-    private static float AverageLuma(Bitmap image, Rectangle crop)
-    {
-        float sum = 0;
-        var n = 0;
-        for (var y = crop.Top; y < crop.Bottom; y += Math.Max(1, crop.Height / 8))
-        for (var x = crop.Left; x < crop.Right; x += Math.Max(1, crop.Width / 40))
-        {
-            var c = image.GetPixel(x, y);
-            sum += (0.299f * c.R + 0.587f * c.G + 0.114f * c.B) / 255f;
-            n++;
-        }
-        return n == 0 ? 1 : sum / n;
-    }
-
-    /// <summary>全角数字/标点转半角，“12．7”“１２。７” → “12.7”。</summary>
-    public static string ToHalfWidth(string s)
-    {
-        var sb = new StringBuilder(s.Length);
-        foreach (var c in s)
-        {
-            if (c == '\u3000') sb.Append(' ');
-            else if (c == '。') sb.Append('.');
-            else if (c >= '\uFF01' && c <= '\uFF5E') sb.Append((char)(c - 0xFEE0));
-            else sb.Append(c);
-        }
-        return sb.ToString();
-    }
-
-    /// <summary>按纵坐标把单词聚成行，行内相邻且间距小的单词合并成一个 token。</summary>
-    private static List<Row> GroupRows(List<Token> words)
+    /// <summary>按纵坐标把文字块聚成行，行内按横坐标排序。</summary>
+    private static List<Row> GroupRows(List<Token> tokens)
     {
         var rows = new List<Row>();
-        var raw = new List<List<Token>>();
-        foreach (var w in words.OrderBy(w => w.Box.Top + w.Box.Height / 2))
+        foreach (var t in tokens.OrderBy(t => t.Box.Top + t.Box.Height / 2))
         {
-            var cy = w.Box.Top + w.Box.Height / 2;
-            var idx = rows.FindLastIndex(r => Math.Abs(r.CenterY - cy) < Math.Max(r.Height, w.Box.Height) * 0.5f);
-            if (idx < 0)
+            var cy = t.Box.Top + t.Box.Height / 2;
+            var row = rows.LastOrDefault(r => Math.Abs(r.CenterY - cy) < Math.Min(r.Height, t.Box.Height) * 0.5f);
+            if (row == null)
             {
-                rows.Add(new Row { CenterY = cy, Height = w.Box.Height });
-                raw.Add(new List<Token>());
-                idx = rows.Count - 1;
+                row = new Row { CenterY = cy, Height = t.Box.Height };
+                rows.Add(row);
             }
-            raw[idx].Add(w);
+            row.Tokens.Add(t);
         }
-
-        for (var i = 0; i < rows.Count; i++)
+        foreach (var r in rows)
         {
-            var ws = raw[i].OrderBy(w => w.Box.Left).ToList();
-            rows[i].Height = ws.Average(w => w.Box.Height);
-            Token? cur = null;
-            foreach (var w in ws)
-            {
-                if (cur != null && w.Box.Left - cur.Box.Right < rows[i].Height * 0.35f)
-                {
-                    cur.Text += w.Text;
-                    cur.Box = RectangleF.Union(cur.Box, w.Box);
-                }
-                else
-                {
-                    cur = new Token { Text = w.Text, Box = w.Box };
-                    rows[i].Tokens.Add(cur);
-                }
-            }
+            var sorted = r.Tokens.OrderBy(t => t.Box.Left).ToList();
+            r.Tokens.Clear();
+            r.Tokens.AddRange(sorted);
+            r.Height = sorted.Average(t => t.Box.Height);
+            r.CenterY = sorted.Average(t => t.Box.Top + t.Box.Height / 2);
         }
-        return rows;
+        return rows.OrderBy(r => r.CenterY).ToList();
     }
 
     // ---------------- 匹配 ----------------
@@ -404,33 +222,40 @@ public static class WeGameOcr
         var res = new MatchResult();
         var sb = new StringBuilder();
 
-        // 每个玩家对每一行算相似度（名字或英雄名，取较大者）
+        // 每个玩家对每一行算相似度
         var cands = new List<(PlayerRow p, int row, double sim)>();
         foreach (var p in players)
-        {
             for (var i = 0; i < rows.Count; i++)
             {
-                var compact = rows[i].Compact;
-                var sim = PlayerSimilarity(p, compact);
+                var sim = PlayerSimilarity(p, rows[i].Compact);
                 if (sim >= MatchThreshold) cands.Add((p, i, sim));
             }
-        }
 
-        // 贪心：相似度高的先占行，一行只给一个人
+        // 贪心：相似度高的先占行；每人一行、一个数据行只给一个人
         var usedRows = new HashSet<int>();
+        var usedStatRows = new HashSet<int>();
         var donePlayers = new HashSet<PlayerRow>();
         foreach (var (p, rowIdx, sim) in cands.OrderByDescending(c => c.sim))
         {
             if (donePlayers.Contains(p) || usedRows.Contains(rowIdx)) continue;
-            var score = FindScore(rows, rowIdx, scorePattern);
-            if (score == null) continue;
+            var found = FindScore(rows, rowIdx, scorePattern, usedStatRows);
+            if (found == null) continue;
+            var (score, statRow) = found.Value;
             usedRows.Add(rowIdx);
+            usedStatRows.Add(statRow);
             donePlayers.Add(p);
-            res.Scores[p.ChampionId] = score.Value;
-            sb.AppendLine($"  ✓ {p.Name}（{p.Champion}）→ {score.Value}   相似度 {sim:0.00}   行: {rows[rowIdx].Text}");
+            res.Scores[p.ChampionId] = score;
+            sb.AppendLine($"  ✓ {p.Name}（{p.Champion}）→ {score}   相似度 {sim:0.00}");
+            sb.AppendLine($"      名字行: {rows[rowIdx].Text}");
+            if (statRow != rowIdx) sb.AppendLine($"      数据行: {rows[statRow].Text}");
         }
         foreach (var p in players.Where(p => !donePlayers.Contains(p)))
-            sb.AppendLine($"  ✗ {p.Name}（{p.Champion}）没匹配到");
+        {
+            var best = cands.Where(c => c.p == p).OrderByDescending(c => c.sim).ToList();
+            sb.AppendLine(best.Count == 0
+                ? $"  ✗ {p.Name}（{p.Champion}）没找到名字"
+                : $"  ✗ {p.Name}（{p.Champion}）找到名字但没读到评价，行: {rows[best[0].row].Text}");
+        }
 
         sb.AppendLine("  --- 识别出的全部文字 ---");
         foreach (var r in rows) sb.AppendLine("  | " + r.Text);
@@ -438,25 +263,117 @@ public static class WeGameOcr
         return res;
     }
 
-    private static double PlayerSimilarity(PlayerRow p, string compact) =>
-        Math.Max(Similarity(Normalize(p.Name.Split('#')[0]), compact), Similarity(Normalize(p.Champion), compact) * 0.95);
-
-    /// <summary>在该行（找不到再看上下相邻行）里找评分。</summary>
-    private static double? FindScore(List<Row> rows, int idx, Regex pattern)
+    private static double PlayerSimilarity(PlayerRow p, string compact)
     {
-        foreach (var i in new[] { idx, idx + 1, idx - 1 })
+        var parts = p.Name.Split('#');
+        var s = Math.Max(Similarity(Normalize(parts[0]), compact), Similarity(Normalize(p.Champion), compact) * 0.95);
+        // 名字被认错几个字时，#tag 的数字通常还是对的
+        if (parts.Length > 1) s = Math.Max(s, Similarity(Normalize(p.Name), compact));
+        return s;
+    }
+
+    private static bool IsStatRow(Row r) => r.Tokens.Any(t => KNumber.IsMatch(t.Text) || Kda.IsMatch(t.Text));
+
+    /// <summary>从名字行出发，找最近的数据行，取最右边的数字作为评价。</summary>
+    private static (double score, int statRow)? FindScore(List<Row> rows, int idx, Regex pattern, HashSet<int> usedStatRows)
+    {
+        var h = rows[idx].Height;
+        var lo = Math.Max(0, idx - 2);
+        var hi = Math.Min(rows.Count - 1, idx + 2);
+        var near = Enumerable.Range(lo, hi - lo + 1)
+            .Where(i => Math.Abs(rows[i].CenterY - rows[idx].CenterY) <= h * 2.2f && !usedStatRows.Contains(i))
+            .OrderBy(i => Math.Abs(rows[i].CenterY - rows[idx].CenterY))
+            .ToList();
+
+        foreach (var i in near)
         {
-            if (i < 0 || i >= rows.Count) continue;
-            if (i != idx && Math.Abs(rows[i].CenterY - rows[idx].CenterY) > rows[idx].Height * 2.5f) continue;
-            foreach (var t in rows[i].Tokens)
-            {
-                var m = pattern.Match(t.Text);
-                if (m.Success && double.TryParse(m.Groups[m.Groups.Count > 1 ? 1 : 0].Value,
-                        NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
-                    return v;
-            }
+            if (!IsStatRow(rows[i])) continue;
+            var s = ScoreInStatRow(rows, i);
+            if (s != null) return (s.Value, i);
         }
+
+        // 没有数据行特征（版式不同）：退回到名字行里最右边的小数
+        var tok = rows[idx].Tokens.LastOrDefault(t => pattern.IsMatch(t.Text));
+        if (tok != null && TryParse(pattern.Match(tok.Text).Groups[1].Value, out var v)) return (v, idx);
         return null;
+    }
+
+    /// <summary>数据行里「最后一个 xx.xk / KDA」之后的数字就是评价；同一行没有就看上下稍微错开的文字块。</summary>
+    private static double? ScoreInStatRow(List<Row> rows, int i)
+    {
+        var row = rows[i];
+        var anchor = -1;
+        for (var k = 0; k < row.Tokens.Count; k++)
+            if (KNumber.IsMatch(row.Tokens[k].Text) || Kda.IsMatch(row.Tokens[k].Text)) anchor = k;
+        if (anchor < 0) return null;
+
+        // 锚点文字块内部、锚点之后的部分（比如 “54.8k 8.5” 被识别成一块）
+        var anchorText = row.Tokens[anchor].Text;
+        var lastAnchor = KNumber.Matches(anchorText).Concat(Kda.Matches(anchorText))
+            .OrderBy(m => m.Index + m.Length).LastOrDefault();
+        var tail = new List<string>();
+        if (lastAnchor != null)
+        {
+            var inner = anchorText[(lastAnchor.Index + lastAnchor.Length)..].Trim();
+            if (inner.Length > 0) tail.Add(inner);
+        }
+        tail.AddRange(row.Tokens.Skip(anchor + 1).Select(t => t.Text));
+
+        var s = ParseTail(tail);
+        if (s != null) return s;
+
+        // 评价可能和这一行上下错开一点
+        var right = row.Tokens[anchor].Box.Right;
+        var extra = rows.Where((r, j) => j != i && Math.Abs(r.CenterY - row.CenterY) <= row.Height * 1.2f)
+            .SelectMany(r => r.Tokens).Where(t => t.Box.Left > right).OrderBy(t => t.Box.Left).Select(t => t.Text);
+        return ParseTail(extra.ToList());
+    }
+
+    /// <summary>从右往左取连续的纯数字块（评价通常是一位小数，小数点可能被认丢）。</summary>
+    private static double? ParseTail(List<string> tail)
+    {
+        var parts = new List<string>();
+        for (var k = tail.Count - 1; k >= 0; k--)
+        {
+            var t = tail[k].Replace(" ", "").Replace('·', '.').Replace(',', '.');
+            if (!NumericOnly.IsMatch(t)) break;
+            parts.Insert(0, t);
+            if (parts.Sum(x => x.Count(char.IsDigit)) >= 3) break;
+        }
+        var s = string.Concat(parts).Trim('.');
+        if (s.Length == 0) return null;
+
+        var m = Regex.Match(s, @"\d{1,2}\.\d{1,2}");
+        if (m.Success) return TryParse(m.Value, out var a) ? a : null;
+
+        var digits = new string(s.Where(char.IsDigit).ToArray());
+        double v = digits.Length switch
+        {
+            1 => digits[0] - '0',
+            2 => (digits[0] - '0') + (digits[1] - '0') / 10.0,
+            3 => (digits[0] - '0') * 10 + (digits[1] - '0') + (digits[2] - '0') / 10.0,
+            _ => -1,
+        };
+        return v is > 0 and <= 30 ? v : null;
+    }
+
+    private static bool TryParse(string s, out double v) =>
+        double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v > 0 && v <= 30;
+
+    // ---------------- 文本工具 ----------------
+
+    /// <summary>全角数字/标点转半角，“12．7”“１２。７” → “12.7”。</summary>
+    public static string ToHalfWidth(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (var c in s)
+        {
+            if (c == '　') sb.Append(' ');
+            else if (c == '。') sb.Append('.');
+            else if (c >= '！' && c <= '～') sb.Append((char)(c - 0xFEE0));
+            else sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     public static string Normalize(string s)

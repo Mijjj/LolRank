@@ -9,9 +9,9 @@ public partial class App : Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
-        if (e.Args.Contains("--selftest"))
+        if (e.Args.Contains("--selftest") || e.Args.Contains("--ocrfile"))
         {
-            await SelfTest.RunAsync();
+            await SelfTest.RunAsync(e.Args);
             Shutdown();
             return;
         }

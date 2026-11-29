@@ -2,8 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- 10.0.19041 以上才能用 Windows 自带 OCR（Windows.Media.Ocr） -->
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -11,7 +10,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>LolRank</AssemblyName>
     <RootNamespace>LolRank</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <!-- 发布为单文件 exe（依赖目标机已装 .NET 8 Desktop Runtime） -->
@@ -32,6 +31,20 @@
   <ItemGroup>
     <!-- 国服客户端的 lockfile 为空，端口/token 只能从进程命令行读取 -->
     <PackageReference Include="System.Management" Version="8.0.0" />
+    <!-- PaddleOCR PP-OCRv5（ONNX Runtime 推理），检测/方向分类模型随包复制到 models/v5 -->
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- 中文识别模型与字典：scripts/get-models.sh 下载 -->
+    <None Update="models/ch_PP-OCRv5_rec_mobile.onnx;models/ppocrv5_dict.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" Link="models/v5/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- 发布后删掉用不上的拉丁文识别模型和链接库 -->
+  <Target Name="TrimPublish" AfterTargets="CopyModelsPublish">
+    <Delete Files="$(PublishDir)models/v5/latin_PP-OCRv5_rec_mobile_infer.onnx;$(PublishDir)models/v5/ppocrv5_latin_dict.txt;$(PublishDir)onnxruntime.lib;$(PublishDir)onnxruntime_providers_shared.lib" />
+  </Target>
 
 </Project>
