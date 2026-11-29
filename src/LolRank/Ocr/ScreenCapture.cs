@@ -102,6 +102,12 @@ public static class ScreenCapture
         return shots;
     }
 
+    /// <summary>WeGame 结算弹窗（pallas 进程）的位置，物理像素；没有则返回 null。</summary>
+    public static Rectangle? FindWeGamePopup() =>
+        TopWindows().Where(w => w.Process.Equals("pallas", StringComparison.OrdinalIgnoreCase)
+                                && w.Bounds.Width >= 300 && w.Bounds.Height >= 300)
+            .Select(w => (Rectangle?)w.Bounds).FirstOrDefault();
+
     public static Shot CaptureScreen()
     {
         var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;

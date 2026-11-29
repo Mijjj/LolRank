@@ -1,0 +1,72 @@
+<Window x:Class="LolRank.UI.ResultCard"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="LolRank 结算" Width="356" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        FontFamily="{StaticResource UiFont}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <!-- 外边距留给阴影 -->
+    <Border Margin="12" CornerRadius="14" Background="#E6141A24" BorderBrush="#33C8AA6E" BorderThickness="1"
+            MouseLeftButtonDown="Card_MouseLeftButtonDown">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.55" Color="Black"/>
+        </Border.Effect>
+        <StackPanel>
+            <!-- 头部 -->
+            <DockPanel Margin="14,12,10,6">
+                <Button DockPanel.Dock="Right" Style="{StaticResource CaptionButton}" Width="26" Height="24" Content="&#xE8BB;" Click="Close_Click" ToolTip="关闭"/>
+                <Border x:Name="ResultPill" CornerRadius="9" Padding="9,2" Background="#264ADE80" VerticalAlignment="Center">
+                    <TextBlock x:Name="ResultText" Text="胜利" FontSize="12" FontWeight="Bold" Foreground="#4ADE80"/>
+                </Border>
+                <TextBlock x:Name="Meta" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="11" Foreground="#8B93A7" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+
+            <!-- 排名 -->
+            <ItemsControl x:Name="List" Margin="8,0,8,4">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border x:Name="row" CornerRadius="8" Padding="6,6" Background="Transparent">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="24"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="62"/>
+                                    <ColumnDefinition Width="36"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="rank" Text="{Binding Rank}" FontSize="12" Foreground="#8B93A7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ShortName}" FontSize="13" Foreground="#E9EDF5" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Champion}" FontSize="11" Foreground="#8B93A7" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding DamageShort}" FontSize="11" Foreground="#8B93A7" HorizontalAlignment="Right"/>
+                                    <TextBlock Text="{Binding ScoreDisplay}" FontSize="11" Foreground="#8B93A7" HorizontalAlignment="Right" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <TextBlock x:Name="total" Grid.Column="3" Text="{Binding Total}" FontSize="18" FontWeight="Bold" Foreground="#E9EDF5"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsMe}" Value="True">
+                                <Setter TargetName="row" Property="Background" Value="#14FFFFFF"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Rank}" Value="1">
+                                <Setter TargetName="rank" Property="Foreground" Value="#C8AA6E"/>
+                                <Setter TargetName="rank" Property="FontWeight" Value="Bold"/>
+                                <Setter TargetName="total" Property="Foreground" Value="#F0E6D2"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 底部 -->
+            <Border BorderBrush="#14FFFFFF" BorderThickness="0,1,0,0" Padding="14,8,14,11">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="详情 ›" FontSize="12" Foreground="#C8AA6E" Cursor="Hand" MouseLeftButtonUp="Details_Click"/>
+                    <TextBlock x:Name="Footer" FontSize="11" Foreground="#8B93A7" Text="伤害 / 评价 → 总分" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</Window>

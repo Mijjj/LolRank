@@ -2,22 +2,43 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using LolRank.Core;
+using System.Windows.Media;
 using System.Windows.Threading;
+using LolRank.Core;
 using Forms = System.Windows.Forms;
 
 namespace LolRank.UI;
 
 public partial class MainWindow : Window
 {
-    private readonly GameService _svc = new();
+    private readonly GameService _svc;
     private readonly CancellationTokenSource _cts = new();
-    private readonly Forms.NotifyIcon _tray;
+    private readonly Forms.NotifyIcon? _tray;
+    private ResultCard? _card;
+    private GameResult? _current;
     private bool _exiting;
 
-    public MainWindow()
+    /// <param name="live">false：只用来渲染预览图（不连客户端、不建托盘图标）。</param>
+    public MainWindow(GameService? svc = null, bool live = true)
     {
+        _svc = svc ?? new GameService();
         InitializeComponent();
+        StateChanged += (_, _) => Root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+
+        Log.Line += line => Dispatcher.BeginInvoke(() => AppendLog(line));
+        _svc.ResultUpdated += g => Dispatcher.BeginInvoke(() => OnResult(g));
+        _svc.ConnectionChanged += _ => Dispatcher.BeginInvoke(UpdateStatus);
+        _svc.PhaseChanged += phase => Dispatcher.BeginInvoke(() =>
+        {
+            // 新的一局开始排队/选英雄时收起上一局的悬浮卡
+            if (phase is "Matchmaking" or "ReadyCheck" or "ChampSelect" or "InProgress") _card?.Close();
+        });
+
+        LoadSettingsToUi();
+        RefreshAll(null);
+        UpdateStatus();
+
+        if (!live) return;
 
         _tray = new Forms.NotifyIcon
         {
@@ -30,16 +51,8 @@ public partial class MainWindow : Window
         _tray.ContextMenuStrip.Items.Add("退出", null, (_, _) => ExitApp());
         _tray.DoubleClick += (_, _) => ShowFront();
 
-        Log.Line += line => Dispatcher.BeginInvoke(() => AppendLog(line));
-        _svc.ResultUpdated += g => Dispatcher.BeginInvoke(() => OnResult(g));
-        _svc.ConnectionChanged += _ => Dispatcher.BeginInvoke(UpdateStatus);
         // 连接问题（例如找不到客户端的原因）也会变化，定时刷新一下状态栏
         new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => UpdateStatus(), Dispatcher).Start();
-
-        LoadSettingsToUi();
-        RefreshGameList(null);
-        RefreshCumulative();
-        UpdateStatus();
         _ = _svc.RunAsync(_cts.Token);
         Log.Info($"LolRank 启动，数据目录 {Store.DataDir}");
     }
@@ -49,6 +62,9 @@ public partial class MainWindow : Window
         var lcu = _svc.LcuStatus;
         StatusBar.Text = lcu;
         LcuState.Text = "LoL 客户端：" + lcu;
+        StatusDot.Fill = lcu.StartsWith("已连接")
+            ? (Brush)FindResource("Gold")
+            : (Brush)FindResource("TextMute");
     }
 
     private void AppendLog(string line)
@@ -62,32 +78,64 @@ public partial class MainWindow : Window
 
     private void OnResult(GameResult g)
     {
-        RefreshGameList(g.GameId);
-        RefreshCumulative();
-        Tabs.SelectedIndex = 0;
-        ShowFront();
+        RefreshAll(g.GameId);
+
+        // 自动结算的对局：弹右下角悬浮卡，不打断用户；手动读取的对局切到主窗口
+        if (g.GameId == _svc.LastAutoGameId && _svc.Settings.ShowResultCard)
+        {
+            if (_card == null || !_card.IsLoaded)
+            {
+                _card = new ResultCard();
+                _card.DetailsRequested += () =>
+                {
+                    Tabs.SelectedIndex = 0;
+                    ShowFront();
+                };
+                _card.Closed += (_, _) => _card = null;
+            }
+            _card.ShowGame(g);
+        }
+        else if (IsVisible)
+        {
+            Tabs.SelectedIndex = 0;
+        }
     }
 
-    private void RefreshGameList(long? selectId)
+    private void RefreshAll(long? selectId)
     {
         List<GameResult> games;
         lock (_svc.History) games = _svc.History.Games.OrderByDescending(x => x.Time).ToList();
-        var keep = selectId ?? (GameCombo.SelectedItem as GameResult)?.GameId;
-        GameCombo.ItemsSource = games;
-        GameCombo.SelectedItem = games.FirstOrDefault(x => x.GameId == keep) ?? games.FirstOrDefault();
-        ShowGame(GameCombo.SelectedItem as GameResult);
+        var keep = selectId ?? _current?.GameId;
+        _current = games.FirstOrDefault(x => x.GameId == keep) ?? games.FirstOrDefault();
+        ShowGame(_current);
+
+        HistoryList.SelectionChanged -= HistoryList_SelectionChanged;
+        HistoryList.ItemsSource = games;
+        HistoryList.SelectedItem = _current;
+        HistoryList.SelectionChanged += HistoryList_SelectionChanged;
+
+        RefreshCumulative();
     }
 
     private void ShowGame(GameResult? g)
     {
         GameGrid.ItemsSource = null;
+        EmptyHint.Visibility = g == null ? Visibility.Visible : Visibility.Collapsed;
         if (g == null)
         {
-            GameInfo.Text = "还没有对局。打完一局海克斯大乱斗会自动出现，也可以点「读取最近一局」。";
+            ResultText.Text = "—";
+            Meta1.Text = Meta2.Text = ScoreBadgeText.Text = "";
+            ScoreBadge.Visibility = Visibility.Collapsed;
             return;
         }
         GameGrid.ItemsSource = g.Players;
-        GameInfo.Text = $"{g.Time:yyyy-MM-dd HH:mm}  {(g.Win ? "胜利" : "失败")}  队列 {g.QueueId}  大区 {g.PlatformId}    {g.WegameStatus}";
+        ResultText.Text = g.ResultText;
+        ResultText.Foreground = (Brush)FindResource(g.Win ? "GoldLight" : "Defeat");
+        Meta1.Text = g.MetaLine1;
+        Meta2.Text = g.MetaLine2;
+        ScoreBadge.Visibility = Visibility.Visible;
+        ScoreBadgeText.Text = g.ScoreBadge;
+        GameStatus.Text = g.ScoresComplete ? "双击评价可修改" : g.WegameStatus;
     }
 
     private void RefreshCumulative()
@@ -97,11 +145,16 @@ public partial class MainWindow : Window
         var since = _svc.Settings.CumulativeSince == DateTime.MinValue
             ? "全部历史"
             : $"{_svc.Settings.CumulativeSince:MM-dd HH:mm} 之后";
-        CumInfo.Text = $"统计范围：{since}，共 {games.Count} 局";
+        CumInfo.Text = $"统计范围：{since} · 共 {games.Count} 局";
     }
 
-    private void GameCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        ShowGame(GameCombo.SelectedItem as GameResult);
+    private void HistoryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (HistoryList.SelectedItem is not GameResult g) return;
+        _current = g;
+        ShowGame(g);
+        Tabs.SelectedIndex = 0;
+    }
 
     private async void LoadLatest_Click(object sender, RoutedEventArgs e)
     {
@@ -112,7 +165,7 @@ public partial class MainWindow : Window
 
     private async void Ocr_Click(object sender, RoutedEventArgs e)
     {
-        if (GameCombo.SelectedItem is not GameResult g) return;
+        if (_current is not { } g) return;
         OcrButton.IsEnabled = false;
         OcrButton.Content = "识别中…";
         try
@@ -128,7 +181,7 @@ public partial class MainWindow : Window
 
     private void GameGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
     {
-        if (e.EditAction != DataGridEditAction.Commit || GameCombo.SelectedItem is not GameResult g) return;
+        if (e.EditAction != DataGridEditAction.Commit || _current is not { } g) return;
         // 等绑定写回之后再重新计分（编辑过程中不能刷新表格）
         Dispatcher.BeginInvoke(() => _svc.ApplyManualScores(g), DispatcherPriority.Background);
     }
@@ -148,15 +201,16 @@ public partial class MainWindow : Window
     {
         OnlyMayhemBox.IsChecked = _svc.Settings.OnlyMayhem;
         AutoOcrBox.IsChecked = _svc.Settings.OcrAutoSeconds > 0;
+        ShowCardBox.IsChecked = _svc.Settings.ShowResultCard;
     }
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
         _svc.Settings.OnlyMayhem = OnlyMayhemBox.IsChecked == true;
         _svc.Settings.OcrAutoSeconds = AutoOcrBox.IsChecked == true ? Math.Max(_svc.Settings.OcrAutoSeconds, 180) : 0;
+        _svc.Settings.ShowResultCard = ShowCardBox.IsChecked == true;
         _svc.SaveSettings();
         Log.Info("设置已保存");
-        MessageBox.Show("设置已保存。", "LolRank");
     }
 
     private void OpenDataDir_Click(object sender, RoutedEventArgs e) =>
@@ -164,7 +218,14 @@ public partial class MainWindow : Window
 
     // ---------- 窗口 / 托盘 ----------
 
-    private void ShowFront()
+    private void Minimize_Click(object sender, RoutedEventArgs e) => Hide();
+
+    private void Maximize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    public void ShowFront()
     {
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -181,12 +242,12 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!_exiting)
+        if (!_exiting && _tray != null)
         {
             // 关闭窗口 = 缩到托盘，继续监听对局
             e.Cancel = true;
             Hide();
-            _tray.ShowBalloonTip(2000, "LolRank", "仍在后台运行，对局结束后会自动弹出。右键托盘图标可退出。", Forms.ToolTipIcon.Info);
+            _tray.ShowBalloonTip(2000, "LolRank", "仍在后台运行，对局结束后会自动弹出结算卡。右键托盘图标可退出。", Forms.ToolTipIcon.Info);
             return;
         }
         base.OnClosing(e);
@@ -196,8 +257,12 @@ public partial class MainWindow : Window
     {
         _exiting = true;
         _cts.Cancel();
-        _tray.Visible = false;
-        _tray.Dispose();
+        _card?.Close();
+        if (_tray != null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+        }
         Close();
         Application.Current.Shutdown();
     }

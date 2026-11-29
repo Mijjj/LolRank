@@ -9,6 +9,8 @@ public static class Scoring
     public static void Apply(GameResult g)
     {
         AssignPoints(g.Players, p => p.Damage, (p, v) => p.DamagePoints = v);
+        var maxDamage = g.Players.Count == 0 ? 0 : g.Players.Max(p => p.Damage);
+        foreach (var p in g.Players) p.DamageRatio = maxDamage > 0 ? (double)p.Damage / maxDamage : 0;
         AssignPoints(g.Players, p => p.WegameScore, (p, v) => p.WegamePoints = v);
 
         var ordered = g.Players

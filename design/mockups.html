@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>LolRank 界面设计稿</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif; background: #e9e9ec; color: #222; padding: 32px; }
+  h1 { font-size: 22px; margin-bottom: 6px; }
+  .lead { color: #666; font-size: 13px; margin-bottom: 28px; }
+  .option { margin-bottom: 44px; }
+  .option h2 { font-size: 17px; margin-bottom: 4px; }
+  .option h2 b { display: inline-block; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 6px; background: #222; color: #fff; margin-right: 8px; font-size: 14px; }
+  .option p.desc { color: #555; font-size: 13px; margin: 0 0 12px 34px; max-width: 900px; line-height: 1.6; }
+  .frame { width: 760px; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- A 海克斯暗金 ---------- */
+  .a { background: linear-gradient(160deg, #0b1620 0%, #0f1e2b 60%, #0a141c 100%); color: #cdd6dc; }
+  .a .title { height: 34px; display: flex; align-items: center; padding: 0 14px; font-size: 12px; color: #8a9aa6; border-bottom: 1px solid #1e2f3c; }
+  .a .title .dot { width: 8px; height: 8px; border-radius: 50%; background: #c8aa6e; margin-right: 8px; box-shadow: 0 0 6px #c8aa6e; }
+  .a .title .sp { flex: 1; }
+  .a .tabs { display: flex; gap: 26px; padding: 14px 24px 0; font-size: 14px; letter-spacing: 1px; }
+  .a .tabs span { padding-bottom: 10px; color: #6f8291; }
+  .a .tabs .on { color: #f0e6d2; border-bottom: 2px solid #c8aa6e; }
+  .a .hero { margin: 16px 24px 12px; padding: 16px 20px; border: 1px solid #3a4b55; background: linear-gradient(90deg, rgba(200,170,110,.12), rgba(200,170,110,0) 70%); display: flex; align-items: center; gap: 18px; position: relative; }
+  .a .hero:before { content: ""; position: absolute; inset: 3px; border: 1px solid rgba(200,170,110,.25); pointer-events: none; }
+  .a .hero .res { font-size: 26px; color: #f0e6d2; font-weight: 600; letter-spacing: 4px; }
+  .a .hero .meta { font-size: 12px; color: #8a9aa6; line-height: 1.7; }
+  .a .hero .sp { flex: 1; }
+  .a .hero .ok { font-size: 12px; color: #c8aa6e; border: 1px solid #785a28; padding: 4px 10px; }
+  .a table { width: calc(100% - 48px); margin: 0 24px; border-collapse: collapse; font-size: 13px; }
+  .a th { text-align: left; color: #6f8291; font-weight: normal; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid #1e2f3c; }
+  .a td { padding: 11px 8px; border-bottom: 1px solid #16242f; }
+  .a tr.me td { background: rgba(200,170,110,.07); }
+  .a .rk { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #3a4b55; transform: rotate(45deg); font-size: 12px; }
+  .a .rk i { transform: rotate(-45deg); font-style: normal; }
+  .a .r1 { border-color: #c8aa6e; color: #f0e6d2; background: rgba(200,170,110,.18); }
+  .a .r2 { border-color: #a09b8c; color: #e6e1d6; }
+  .a .r3 { border-color: #8c6a4a; color: #d9b99a; }
+  .a .name { color: #f0e6d2; }
+  .a .champ { color: #6f8291; font-size: 12px; }
+  .a .bar { height: 4px; background: #1b2a35; margin-top: 5px; width: 110px; }
+  .a .bar i { display: block; height: 100%; background: linear-gradient(90deg, #785a28, #c8aa6e); }
+  .a .pts { color: #8a9aa6; font-size: 12px; }
+  .a .total { font-size: 20px; color: #f0e6d2; font-weight: 600; }
+  .a .foot { padding: 14px 24px 18px; display: flex; gap: 10px; font-size: 12px; color: #6f8291; align-items: center; }
+  .a .btn { border: 1px solid #c8aa6e; color: #f0e6d2; padding: 6px 16px; background: linear-gradient(#1e2328, #13171b); }
+  .a .btn.ghost { border-color: #3a4b55; color: #a8b5bf; }
+
+  /* ---------- B Win11 浅色 ---------- */
+  .b { background: #f3f3f3; color: #1b1b1b; font-family: "Segoe UI Variable", "Microsoft YaHei UI", sans-serif; }
+  .b .title { height: 36px; display: flex; align-items: center; padding: 0 14px; font-size: 12px; color: #5c5c5c; }
+  .b .title .sp { flex: 1; }
+  .b .wrap { display: flex; }
+  .b .nav { width: 150px; padding: 6px 8px; }
+  .b .nav div { padding: 9px 12px; border-radius: 6px; font-size: 13px; color: #444; margin-bottom: 2px; }
+  .b .nav .on { background: #e5e5e5; color: #111; position: relative; font-weight: 600; }
+  .b .nav .on:before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: #0067c0; }
+  .b .main { flex: 1; background: #fafafa; border-top-left-radius: 8px; border: 1px solid #e5e5e5; padding: 20px 22px; min-height: 440px; }
+  .b .head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+  .b .head h3 { font-size: 20px; font-weight: 600; }
+  .b .pill { font-size: 12px; padding: 2px 10px; border-radius: 99px; background: #dff6dd; color: #107c10; }
+  .b .sub { font-size: 12px; color: #6b6b6b; margin-bottom: 16px; }
+  .b .card { background: #fff; border: 1px solid #e8e8e8; border-radius: 8px; overflow: hidden; }
+  .b table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .b th { text-align: left; font-weight: 600; font-size: 12px; color: #5c5c5c; padding: 10px 12px; background: #fbfbfb; border-bottom: 1px solid #ededed; }
+  .b td { padding: 11px 12px; border-bottom: 1px solid #f2f2f2; }
+  .b tr.me td { background: #f0f6fd; }
+  .b .rk { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; font-size: 12px; background: #f0f0f0; color: #555; }
+  .b .rk.r1 { background: #ffd966; color: #5a4300; }
+  .b .rk.r2 { background: #dcdcdc; color: #333; }
+  .b .rk.r3 { background: #f2c59b; color: #6b3d10; }
+  .b .champ { color: #8a8a8a; font-size: 12px; }
+  .b .tag { display: inline-block; min-width: 22px; text-align: center; font-size: 12px; padding: 1px 6px; border-radius: 4px; background: #eef4fb; color: #0067c0; }
+  .b .total { font-weight: 700; font-size: 16px; }
+  .b .actions { display: flex; gap: 8px; margin-top: 14px; }
+  .b .btn { font-size: 13px; padding: 6px 14px; border-radius: 5px; border: 1px solid #d6d6d6; background: #fff; }
+  .b .btn.pri { background: #0067c0; color: #fff; border-color: #005ba8; }
+  .b .hint { font-size: 12px; color: #8a8a8a; margin-left: auto; align-self: center; }
+
+  /* ---------- C 电竞领奖台 ---------- */
+  .c { background: #0d0d14; color: #e8e8f0; }
+  .c .title { height: 34px; display: flex; align-items: center; padding: 0 16px; font-size: 12px; color: #6d6d85; }
+  .c .title .sp { flex: 1; }
+  .c .top { padding: 4px 24px 0; display: flex; align-items: center; gap: 12px; }
+  .c .top .res { font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #0d0d14; background: #3ef0c4; padding: 3px 10px; border-radius: 4px; }
+  .c .top .meta { font-size: 12px; color: #77779a; }
+  .c .podium { display: flex; align-items: flex-end; justify-content: center; gap: 14px; padding: 20px 24px 6px; }
+  .c .pd { width: 190px; border-radius: 12px; padding: 14px; text-align: center; background: #171724; border: 1px solid #262638; position: relative; }
+  .c .pd .medal { font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+  .c .pd .score { font-size: 40px; font-weight: 800; line-height: 1.1; margin: 4px 0; }
+  .c .pd .score small { font-size: 14px; color: #77779a; font-weight: 400; margin-left: 2px; }
+  .c .pd .who { font-size: 14px; font-weight: 600; }
+  .c .pd .champ { font-size: 11px; color: #77779a; margin-top: 2px; }
+  .c .pd .split { display: flex; justify-content: center; gap: 10px; font-size: 11px; color: #9a9ab8; margin-top: 10px; }
+  .c .pd.p1 { height: 214px; border-color: #ff3d7f; box-shadow: 0 0 0 1px #ff3d7f33, 0 10px 30px #ff3d7f22; }
+  .c .pd.p1 .medal, .c .pd.p1 .score { color: #ff3d7f; }
+  .c .pd.p2 { height: 190px; }
+  .c .pd.p2 .medal, .c .pd.p2 .score { color: #3ef0c4; }
+  .c .pd.p3 { height: 176px; }
+  .c .pd.p3 .medal, .c .pd.p3 .score { color: #8f7bff; }
+  .c .rest { margin: 10px 24px 0; }
+  .c .row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #141420; border-radius: 8px; margin-bottom: 6px; font-size: 13px; }
+  .c .row.me { outline: 1px solid #3ef0c455; }
+  .c .row .n { width: 18px; color: #77779a; }
+  .c .row .who { flex: 1; }
+  .c .row .champ { color: #77779a; font-size: 12px; margin-left: 8px; }
+  .c .row .k { color: #9a9ab8; font-size: 12px; width: 140px; }
+  .c .row .t { font-size: 18px; font-weight: 800; width: 30px; text-align: right; }
+  .c .foot { padding: 10px 24px 18px; display: flex; gap: 8px; }
+  .c .btn { font-size: 12px; padding: 7px 14px; border-radius: 6px; background: #1d1d2c; color: #c6c6dc; }
+  .c .btn.pri { background: linear-gradient(90deg, #ff3d7f, #8f7bff); color: #fff; }
+
+  /* ---------- D 结算悬浮卡 ---------- */
+  .dwrap { width: 760px; height: 470px; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.25);
+           background: radial-gradient(circle at 30% 30%, #3b4a63, #1c2230 70%); position: relative; }
+  .dwrap .deskhint { position: absolute; left: 24px; top: 20px; color: #a9b3c6; font-size: 12px; }
+  .d { position: absolute; right: 22px; bottom: 22px; width: 330px; border-radius: 14px; background: rgba(22, 26, 36, .82);
+       backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.08); color: #e9edf5; box-shadow: 0 18px 50px rgba(0,0,0,.45); overflow: hidden; }
+  .d .hd { display: flex; align-items: center; padding: 12px 14px 8px; gap: 8px; }
+  .d .hd .res { font-size: 12px; font-weight: 700; color: #4ade80; background: rgba(74,222,128,.12); padding: 2px 8px; border-radius: 99px; }
+  .d .hd .meta { font-size: 11px; color: #8b93a7; }
+  .d .hd .sp { flex: 1; }
+  .d .hd .x { color: #8b93a7; font-size: 14px; }
+  .d .list { padding: 2px 8px 6px; }
+  .d .it { display: grid; grid-template-columns: 22px 1fr 54px 34px; align-items: center; gap: 6px; padding: 7px 6px; border-radius: 8px; font-size: 13px; }
+  .d .it.me { background: rgba(255,255,255,.06); }
+  .d .it .n { color: #8b93a7; font-size: 12px; text-align: center; }
+  .d .it .n.r1 { color: #fbbf24; font-weight: 700; }
+  .d .it .who small { display: block; font-size: 11px; color: #8b93a7; }
+  .d .it .mini { font-size: 11px; color: #8b93a7; text-align: right; line-height: 1.35; }
+  .d .it .t { text-align: right; font-size: 17px; font-weight: 700; }
+  .d .ft { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px 12px; font-size: 11px; color: #8b93a7; border-top: 1px solid rgba(255,255,255,.06); }
+  .d .ft a { color: #93c5fd; text-decoration: none; }
+</style>
+</head>
+<body>
+<h1>LolRank 界面设计稿</h1>
+<p class="lead">数据为 11-29 22:29 那局海克斯大乱斗（胜利）。总分 = 伤害分 + 评分分；同分时评价高的排前。四套风格任选一套，也可以混搭，例如 A 的配色 + D 的结算悬浮卡。</p>
+
+<!-- A -->
+<div class="option">
+  <h2><b>A</b>海克斯暗金</h2>
+  <p class="desc">深蓝底 + 暗金描边，和英雄联盟客户端的观感一致，放在游戏旁边不突兀。前三名用菱形徽记区分金、银、铜，伤害用细条表示相对大小。表格信息完整，适合做主窗口。</p>
+  <div class="frame a">
+    <div class="title"><span class="dot"></span>LOLRANK · 海克斯大乱斗队友评分<span class="sp"></span>—&nbsp;&nbsp;&nbsp;□&nbsp;&nbsp;&nbsp;✕</div>
+    <div class="tabs"><span class="on">本局</span><span>累计</span><span>历史</span><span>设置</span></div>
+    <div class="hero">
+      <div class="res">胜利</div>
+      <div class="meta">11-29 22:29 · 海克斯大乱斗 · 20 分钟<br>艾欧尼亚 · 对局 #10000000001</div>
+      <div class="sp"></div>
+      <div class="ok">✓ WeGame 评分已识别 5/5</div>
+    </div>
+    <table>
+      <tr><th></th><th>玩家</th><th>对英雄伤害</th><th>评价</th><th>伤害分 / 评分分</th><th>总分</th></tr>
+      <tr><td><span class="rk r1"><i>1</i></span></td><td><div class="name">星落长河</div><div class="champ">未来守护者</div></td><td class="num">59,275<div class="bar"><i style="width:74%"></i></div></td><td class="num">10.6</td><td class="pts num">4 + 5</td><td class="total num">9</td></tr>
+      <tr><td><span class="rk r2"><i>2</i></span></td><td><div class="name">薯条要加番茄酱</div><div class="champ">惩戒之箭</div></td><td class="num">79,583<div class="bar"><i style="width:100%"></i></div></td><td class="num">9.1</td><td class="pts num">5 + 4</td><td class="total num">9</td></tr>
+      <tr><td><span class="rk r3"><i>3</i></span></td><td><div class="name">风起云涌时</div><div class="champ">戏命师</div></td><td class="num">53,325<div class="bar"><i style="width:67%"></i></div></td><td class="num">8.9</td><td class="pts num">3 + 3</td><td class="total num">6</td></tr>
+      <tr class="me"><td><span class="rk"><i>4</i></span></td><td><div class="name">Mia（我）</div><div class="champ">含羞蓓蕾</div></td><td class="num">31,274<div class="bar"><i style="width:39%"></i></div></td><td class="num">7.7</td><td class="pts num">2 + 2</td><td class="total num">4</td></tr>
+      <tr><td><span class="rk"><i>5</i></span></td><td><div class="name">紫藤花下</div><div class="champ">炽炎雏龙</div></td><td class="num">30,236<div class="bar"><i style="width:38%"></i></div></td><td class="num">7.7</td><td class="pts num">1 + 2</td><td class="total num">3</td></tr>
+    </table>
+    <div class="foot"><span class="btn">识别 WeGame 评分</span><span class="btn ghost">读取最近一局</span><span style="margin-left:auto">已连接客户端 · 双击评价可修改</span></div>
+  </div>
+</div>
+
+<!-- B -->
+<div class="option">
+  <h2><b>B</b>Win11 简洁浅色</h2>
+  <p class="desc">Windows 11 原生风格：左侧导航，右侧白色卡片表格，圆角、细分隔线，名次用金银铜圆点标出。最干净、信息最清楚，像一个正经的系统工具。</p>
+  <div class="frame b">
+    <div class="title">LolRank<span class="sp"></span>—&nbsp;&nbsp;&nbsp;□&nbsp;&nbsp;&nbsp;✕</div>
+    <div class="wrap">
+      <div class="nav"><div class="on">本局</div><div>累计</div><div>历史对局</div><div>设置</div></div>
+      <div class="main">
+        <div class="head"><h3>海克斯大乱斗</h3><span class="pill">胜利</span></div>
+        <div class="sub">11-29 22:29 · 20 分钟 · 艾欧尼亚 · WeGame 评分已识别 5/5</div>
+        <div class="card">
+          <table>
+            <tr><th>#</th><th>玩家</th><th>伤害</th><th>评价</th><th>伤害分</th><th>评分分</th><th>总分</th></tr>
+            <tr><td><span class="rk r1">1</span></td><td>星落长河 <span class="champ">未来守护者</span></td><td class="num">59,275</td><td class="num">10.6</td><td><span class="tag">4</span></td><td><span class="tag">5</span></td><td class="total num">9</td></tr>
+            <tr><td><span class="rk r2">2</span></td><td>薯条要加番茄酱 <span class="champ">惩戒之箭</span></td><td class="num">79,583</td><td class="num">9.1</td><td><span class="tag">5</span></td><td><span class="tag">4</span></td><td class="total num">9</td></tr>
+            <tr><td><span class="rk r3">3</span></td><td>风起云涌时 <span class="champ">戏命师</span></td><td class="num">53,325</td><td class="num">8.9</td><td><span class="tag">3</span></td><td><span class="tag">3</span></td><td class="total num">6</td></tr>
+            <tr class="me"><td><span class="rk">4</span></td><td><b>Mia</b> <span class="champ">含羞蓓蕾 · 我</span></td><td class="num">31,274</td><td class="num">7.7</td><td><span class="tag">2</span></td><td><span class="tag">2</span></td><td class="total num">4</td></tr>
+            <tr><td><span class="rk">5</span></td><td>紫藤花下 <span class="champ">炽炎雏龙</span></td><td class="num">30,236</td><td class="num">7.7</td><td><span class="tag">1</span></td><td><span class="tag">2</span></td><td class="total num">3</td></tr>
+          </table>
+        </div>
+        <div class="actions"><span class="btn pri">识别 WeGame 评分</span><span class="btn">读取最近一局</span><span class="hint">已连接客户端 · 双击评价可修改</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- C -->
+<div class="option">
+  <h2><b>C</b>电竞领奖台</h2>
+  <p class="desc">深色底 + 粉、青、紫三色高亮。前三名上领奖台，总分用大号字，第 4、5 名列在下面。最有气氛，适合截图发群里，但能显示的细节最少。</p>
+  <div class="frame c">
+    <div class="title">LOLRANK<span class="sp"></span>本局　累计　历史　设置　　—　✕</div>
+    <div class="top"><span class="res">VICTORY</span><span class="meta">海克斯大乱斗 · 11-29 22:29 · 20min · 评分 5/5</span></div>
+    <div class="podium">
+      <div class="pd p2"><div class="medal">#2</div><div class="score num">9<small>分</small></div><div class="who">薯条要加番茄酱</div><div class="champ">惩戒之箭</div><div class="split"><span>伤害 79.6k · 5</span><span>评价 9.1 · 4</span></div></div>
+      <div class="pd p1"><div class="medal">MVP</div><div class="score num">9<small>分</small></div><div class="who">星落长河</div><div class="champ">未来守护者</div><div class="split"><span>伤害 59.3k · 4</span><span>评价 10.6 · 5</span></div></div>
+      <div class="pd p3"><div class="medal">#3</div><div class="score num">6<small>分</small></div><div class="who">风起云涌时</div><div class="champ">戏命师</div><div class="split"><span>伤害 53.3k · 3</span><span>评价 8.9 · 3</span></div></div>
+    </div>
+    <div class="rest">
+      <div class="row me"><span class="n">4</span><span class="who">Mia（我）<span class="champ">含羞蓓蕾</span></span><span class="k num">伤害 31.3k · 评价 7.7</span><span class="t num">4</span></div>
+      <div class="row"><span class="n">5</span><span class="who">紫藤花下<span class="champ">炽炎雏龙</span></span><span class="k num">伤害 30.2k · 评价 7.7</span><span class="t num">3</span></div>
+    </div>
+    <div class="foot"><span class="btn pri">识别 WeGame 评分</span><span class="btn">读取最近一局</span></div>
+  </div>
+</div>
+
+<!-- D -->
+<div class="option">
+  <h2><b>D</b>结算悬浮卡（可与 A/B/C 搭配）</h2>
+  <p class="desc">每局结束后在屏幕右下角弹出一张半透明小卡片，和 WeGame 的弹窗放一起，几秒内就能看到排名，不用切到主窗口；点「详情」再打开主窗口。主窗口沿用 A/B/C 中你选的那套。</p>
+  <div class="dwrap">
+    <div class="deskhint">（桌面 / 游戏客户端背景示意）</div>
+    <div class="d">
+      <div class="hd"><span class="res">胜利</span><span class="meta">海克斯大乱斗 · 20min</span><span class="sp"></span><span class="x">✕</span></div>
+      <div class="list">
+        <div class="it"><span class="n r1">1</span><span class="who">星落长河<small>未来守护者</small></span><span class="mini num">59.3k<br>10.6</span><span class="t num">9</span></div>
+        <div class="it"><span class="n">2</span><span class="who">薯条要加番茄酱<small>惩戒之箭</small></span><span class="mini num">79.6k<br>9.1</span><span class="t num">9</span></div>
+        <div class="it"><span class="n">3</span><span class="who">风起云涌时<small>戏命师</small></span><span class="mini num">53.3k<br>8.9</span><span class="t num">6</span></div>
+        <div class="it me"><span class="n">4</span><span class="who">Mia（我）<small>含羞蓓蕾</small></span><span class="mini num">31.3k<br>7.7</span><span class="t num">4</span></div>
+        <div class="it"><span class="n">5</span><span class="who">紫藤花下<small>炽炎雏龙</small></span><span class="mini num">30.2k<br>7.7</span><span class="t num">3</span></div>
+      </div>
+      <div class="ft"><span>伤害 / 评价　→　总分</span><a>详情 ›</a></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

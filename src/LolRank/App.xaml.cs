@@ -9,6 +9,12 @@ public partial class App : Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Contains("--render-ui"))
+        {
+            await UI.UiPreview.RenderAsync();
+            Shutdown();
+            return;
+        }
         if (e.Args.Contains("--selftest") || e.Args.Contains("--ocrfile"))
         {
             await SelfTest.RunAsync(e.Args);

@@ -28,6 +28,7 @@ public sealed class GameService
     {
         Settings = Store.Load<Settings>("settings.json");
         History = Store.Load<History>("history.json");
+        foreach (var g in History.Games) Scoring.Apply(g); // 伤害条比例等显示字段不落盘，载入后重算
         // 旧版默认正则会把 “54.8k” 里的 54.8 当成评分
         if (Settings.ScorePattern == @"(?<![\d.])(\d{1,2}\.\d{1,2})(?![\d.%])")
             Settings.ScorePattern = Settings.DefaultScorePattern;
@@ -40,6 +41,12 @@ public sealed class GameService
     {
         lock (History) Store.Save("history.json", History);
     }
+
+    /// <summary>客户端阶段变化（如 EndOfGame → Lobby），可能在后台线程触发。</summary>
+    public event Action<string?>? PhaseChanged;
+
+    /// <summary>最近一次对局结束时自动读取的对局 ID（用来决定是否弹出结算悬浮卡）。</summary>
+    public long LastAutoGameId { get; private set; }
 
     /// <summary>LoL 客户端连接状态文字。</summary>
     public string LcuStatus => _lcu.Connected ? $"已连接 LoL 客户端（端口 {_lcu.Port}）" : (_lcu.Problem.Length > 0 ? _lcu.Problem : "正在查找 LoL 客户端…");
@@ -67,6 +74,7 @@ public sealed class GameService
                     {
                         Log.Info($"客户端阶段: {_lastPhase ?? "-"} → {phase}");
                         _lastPhase = phase;
+                        PhaseChanged?.Invoke(phase);
                         if (phase == "EndOfGame") _ = HandleEndOfGameAsync();
                     }
                 }
@@ -120,6 +128,7 @@ public sealed class GameService
 
     private async Task LoadGameAsync(long gameId, JsonNode? eog, bool force)
     {
+        if (!force) LastAutoGameId = gameId;
         await _loadLock.WaitAsync();
         try
         {
@@ -340,6 +349,7 @@ public sealed class GameService
         {
             GameId = J.Long(g["gameId"]) ?? 0,
             QueueId = J.Int(g["queueId"]) ?? 0,
+            DurationSec = J.Int(g["gameDuration"]) ?? 0,
             Time = J.Long(g["gameCreation"]) is { } ms
                 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime
                 : DateTime.Now,
@@ -379,6 +389,7 @@ public sealed class GameService
             GameId = J.Long(eog["gameId"]) ?? 0,
             QueueId = J.Int(eog["queueId"]) ?? J.Int(eog["queue"]?["id"]) ?? 0,
             Time = DateTime.Now,
+            DurationSec = J.Int(eog["gameLength"]) ?? 0,
             Win = J.Bool(myTeam["isWinningTeam"]) ?? false,
         };
         foreach (var p in players)

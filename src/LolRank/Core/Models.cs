@@ -18,6 +18,9 @@ public sealed class Settings
 
     public const string DefaultScorePattern = @"(?<![\d.])(\d{1,2}\.\d{1,2})(?![\d.%kK万wW])";
 
+    /// <summary>对局结束后在右下角弹出结算悬浮卡。</summary>
+    public bool ShowResultCard { get; set; } = true;
+
     /// <summary>累计榜从这个时间之后的对局开始算。</summary>
     public DateTime CumulativeSince { get; set; } = DateTime.MinValue;
 }
@@ -45,6 +48,16 @@ public sealed class PlayerRow
             System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
     }
     [JsonIgnore] public string DisplayName => IsMe ? Name + "（我）" : Name;
+
+    // ----- 界面显示用 -----
+    /// <summary>不带 #tag 的名字。</summary>
+    [JsonIgnore] public string ShortName => Name.Split('#')[0] + (IsMe ? "（我）" : "");
+    [JsonIgnore] public string ScoreDisplay => WegameScore?.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+    [JsonIgnore] public string PointsText => $"{DamagePoints} + {WegamePoints}";
+    [JsonIgnore] public string DamageShort => (Damage / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "k";
+    /// <summary>伤害相对本队最高值的比例（0~1），由 Scoring.Apply 计算。</summary>
+    [JsonIgnore] public double DamageRatio { get; set; }
+    [JsonIgnore] public double DamageBarWidth => Math.Round(110 * DamageRatio);
 }
 
 public sealed class GameResult
@@ -56,9 +69,35 @@ public sealed class GameResult
     public bool Win { get; set; }
     public List<PlayerRow> Players { get; set; } = new();
     public string WegameStatus { get; set; } = "";
+    /// <summary>对局时长（秒）。</summary>
+    public int DurationSec { get; set; }
 
     [JsonIgnore]
     public string Display => $"{Time:MM-dd HH:mm}  {(Win ? "胜" : "负")}  #{GameId}";
+
+    // ----- 界面显示用 -----
+    [JsonIgnore] public string ResultText => Win ? "胜利" : "失败";
+    [JsonIgnore] public string ModeName => QueueId == 2400 ? "海克斯大乱斗" : $"队列 {QueueId}";
+    [JsonIgnore] public string DurationText => DurationSec > 0 ? $"{DurationSec / 60} 分钟" : "";
+    [JsonIgnore] public string ServerName => PlatformId.ToUpperInvariant() switch
+    {
+        "HN1" => "艾欧尼亚",
+        "" => "",
+        var p => p,
+    };
+    [JsonIgnore]
+    public string MetaLine1 => string.Join(" · ", new[] { $"{Time:MM-dd HH:mm}", ModeName, DurationText }.Where(s => s.Length > 0));
+    [JsonIgnore]
+    public string MetaLine2 => string.Join(" · ", new[] { ServerName, $"对局 #{GameId}" }.Where(s => s.Length > 0));
+    [JsonIgnore] public int ScoredCount => Players.Count(p => p.WegameScore != null);
+    [JsonIgnore]
+    public string ScoreBadge => ScoredCount == Players.Count && Players.Count > 0
+        ? $"✓ WeGame 评分已识别 {ScoredCount}/{Players.Count}"
+        : $"WeGame 评分 {ScoredCount}/{Players.Count}";
+    [JsonIgnore] public bool ScoresComplete => ScoredCount == Players.Count && Players.Count > 0;
+    [JsonIgnore]
+    public string TopLine => string.Join("  ", Players.OrderBy(p => p.Rank).Take(3).Select(p => $"{p.Rank}.{p.Name.Split('#')[0]}"));
+    [JsonIgnore] public string ShortMeta => $"{Time:MM-dd HH:mm} · {ModeName}";
 }
 
 public sealed class History
