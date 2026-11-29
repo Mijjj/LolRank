@@ -129,6 +129,10 @@ public sealed class GameService
             {
                 Log.Info($"对局 {gameId} 已记录");
                 ResultUpdated?.Invoke(existing);
+                // 结算阶段才打开（或重启了）LolRank：刚结束、评分不全的对局也自动识别
+                if (!force && Settings.OcrAutoSeconds > 0 && existing.Players.Any(p => p.WegameScore == null)
+                    && DateTime.Now - existing.Time < TimeSpan.FromMinutes(40))
+                    _ = AutoOcrAsync(existing);
 
                 return;
             }
@@ -210,17 +214,19 @@ public sealed class GameService
             ResultUpdated?.Invoke(g);
             var deadline = DateTime.Now.AddSeconds(Settings.OcrAutoSeconds);
             Dictionary<int, double> best = new();
+            var first = true;
             while (DateTime.Now < deadline)
             {
-                await Task.Delay(10000); // 一次 OCR 要几秒，别太频繁
+                // 结算弹窗通常马上出现：第一次 2 秒后就识别，之后每 8 秒一次（一次 OCR 要几秒）
+                await Task.Delay(first ? 2000 : 8000);
+                first = false;
                 if (g.WegameStatus == "评分已手动修改") return;
                 var r = await RecognizeOnceAsync(g, includeScreen: false);
                 if (r == null) continue;
-                if (r.Scores.Count > best.Count)
-                {
-                    best = r.Scores;
-                    ApplyScores(g, best, final: false);
-                }
+                // 多次识别的结果取并集：每次可能各漏掉不同的人
+                var before = best.Count;
+                foreach (var kv in r.Scores) best.TryAdd(kv.Key, kv.Value);
+                if (best.Count > before) ApplyScores(g, best, final: false);
                 if (best.Count >= g.Players.Count) break;
             }
             ApplyScores(g, best, final: true);

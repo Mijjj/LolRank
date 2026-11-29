@@ -79,9 +79,11 @@ public static class SelfTest
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var rows = WeGameOcr.OcrRows(img);
                 var m = WeGameOcr.Match(rows, game!.Players, pattern);
+                WeGameOcr.RetryMissing(img, m, pattern);
                 var ok = exp == null ? "" :
                     $"，正确 {exp.Count(kv => m.Scores.TryGetValue(kv.Key, out var v) && Math.Abs(v - kv.Value) < 0.001)}/{exp.Count}";
-                W($"OCR {label}：识别到 {m.Scores.Count} 人{ok}，耗时 {sw.ElapsedMilliseconds} ms");
+                using var proc = System.Diagnostics.Process.GetCurrentProcess();
+                W($"OCR {label}：识别到 {m.Scores.Count} 人{ok}，耗时 {sw.ElapsedMilliseconds} ms，内存 {proc.WorkingSet64 >> 20} MB（峰值 {proc.PeakWorkingSet64 >> 20} MB）");
                 W(m.Report);
             }
         }

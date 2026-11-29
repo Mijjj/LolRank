@@ -39,6 +39,8 @@ public static class WeGameOcr
     {
         public Dictionary<int, double> Scores = new(); // championId → 评分
         public string Report = "";
+        /// <summary>找到了名字行、但没读到评价的玩家（交给 RetryMissing 补识别）。</summary>
+        public List<(PlayerRow player, Row row)> Missing = new();
     }
 
     private const double MatchThreshold = 0.6;
@@ -68,7 +70,11 @@ public static class WeGameOcr
                     if (!File.Exists(f))
                         throw new FileNotFoundException($"缺少 OCR 模型文件 {f}（models 文件夹要和 LolRank.exe 放在一起）");
                 var e = new RapidOcr();
-                e.InitModels(det, cls, rec, keys);
+                // 关掉 ONNX Runtime 的内存池：否则识别过一次 4K 截图后会一直占着 1GB 以上内存
+                var so = RapidOcr.GetDefaultSessionOptions();
+                so.EnableCpuMemArena = false;
+                so.EnableMemoryPattern = false;
+                e.InitModels(det, cls, rec, keys, so);
                 _engine = e;
                 Log.Info("PaddleOCR (PP-OCRv5) 模型已加载");
                 return e;
@@ -108,6 +114,11 @@ public static class WeGameOcr
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     var rows = OcrRows(shot.Image);
                     r = Match(rows, game.Players, scorePattern);
+                    if (r.Missing.Count > 0)
+                    {
+                        RetryMissing(shot.Image, r, scorePattern);
+                        r.Missing.Clear();
+                    }
                     report.AppendLine($"### {shot.Source}：匹配到 {r.Scores.Count} 人（OCR {sw.ElapsedMilliseconds} ms）");
                 }
                 catch (Exception ex) when (ex is not FileNotFoundException)
@@ -148,14 +159,40 @@ public static class WeGameOcr
     {
         // 小图放大一倍：检测器对 12px 左右的小字容易漏
         var scale = Math.Max(image.Width, image.Height) < 1800 ? 2f : 1f;
+        return GroupRows(OcrTokens(image, new Rectangle(0, 0, image.Width, image.Height), scale, false));
+    }
+
+    /// <summary>识别 image 的 crop 区域（放大 scale 倍，可选灰度增强），坐标换算回原图。</summary>
+    private static List<Token> OcrTokens(Bitmap image, Rectangle crop, float scale, bool enhance)
+    {
+        int w = Math.Max(1, (int)(crop.Width * scale)), h = Math.Max(1, (int)(crop.Height * scale));
         using var ms = new MemoryStream();
-        if (scale == 1f)
+        using (var big = new Bitmap(w, h, PixelFormat.Format32bppArgb))
         {
-            image.Save(ms, ImageFormat.Png);
-        }
-        else
-        {
-            using var big = new Bitmap(image, (int)(image.Width * scale), (int)(image.Height * scale));
+            using (var g = Graphics.FromImage(big))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                if (enhance)
+                {
+                    // 灰度化并拉高对比度；深色背景时反色成白底黑字（灰色小字更容易被检测到）
+                    var dark = AverageLuma(image, crop) < 0.5f;
+                    var k = dark ? -2.2f : 2.2f;
+                    var t = dark ? 1.6f : -0.6f;
+                    float r = 0.299f * k, gg = 0.587f * k, b = 0.114f * k;
+                    var cm = new ColorMatrix(new[]
+                    {
+                        new[] { r, r, r, 0, 0 }, new[] { gg, gg, gg, 0, 0 }, new[] { b, b, b, 0, 0 },
+                        new[] { 0f, 0, 0, 1, 0 }, new[] { t, t, t, 0, 1 },
+                    });
+                    using var ia = new ImageAttributes();
+                    ia.SetColorMatrix(cm);
+                    g.DrawImage(image, new Rectangle(0, 0, w, h), crop.X, crop.Y, crop.Width, crop.Height, GraphicsUnit.Pixel, ia);
+                }
+                else
+                {
+                    g.DrawImage(image, new Rectangle(0, 0, w, h), crop, GraphicsUnit.Pixel);
+                }
+            }
             big.Save(ms, ImageFormat.Png);
         }
         ms.Position = 0;
@@ -187,10 +224,56 @@ public static class WeGameOcr
             tokens.Add(new Token
             {
                 Text = ToHalfWidth(block.Text.Trim()),
-                Box = new RectangleF(x0 / scale, y0 / scale, (x1 - x0) / scale, (y1 - y0) / scale),
+                Box = new RectangleF(crop.X + x0 / scale, crop.Y + y0 / scale, (x1 - x0) / scale, (y1 - y0) / scale),
             });
         }
-        return GroupRows(tokens);
+        return tokens;
+    }
+
+    private static float AverageLuma(Bitmap image, Rectangle crop)
+    {
+        float sum = 0;
+        var n = 0;
+        for (var y = crop.Top; y < crop.Bottom; y += Math.Max(1, crop.Height / 8))
+        for (var x = crop.Left; x < crop.Right; x += Math.Max(1, crop.Width / 40))
+        {
+            var c = image.GetPixel(x, y);
+            sum += (0.299f * c.R + 0.587f * c.G + 0.114f * c.B) / 255f;
+            n++;
+        }
+        return n == 0 ? 1 : sum / n;
+    }
+
+    /// <summary>
+    /// 找到了名字但同一行没读到评价（灰色小字有时检测不到）：把名字右边那一条单独裁出来，
+    /// 放大 3 倍识别，不行再做对比度增强重试。
+    /// </summary>
+    public static void RetryMissing(Bitmap image, MatchResult res, Regex pattern)
+    {
+        foreach (var (p, row) in res.Missing)
+        {
+            var name = Normalize(p.Name.Split('#')[0]);
+            var nameTok = row.Tokens.OrderByDescending(t => Similarity(name, Normalize(t.Text))).First();
+            var x0 = (int)Math.Max(0, nameTok.Box.Right + 2);
+            var y0 = (int)Math.Max(0, row.CenterY - row.Height * 1.3f);
+            var y1 = (int)Math.Min(image.Height, row.CenterY + row.Height * 1.3f);
+            if (x0 >= image.Width - 10 || y1 - y0 < 6) continue;
+            var crop = new Rectangle(x0, y0, image.Width - x0, y1 - y0);
+
+            foreach (var (scale, enhance) in new[] { (3f, false), (3f, true), (5f, true) })
+            {
+                var toks = OcrTokens(image, crop, scale, enhance);
+                var hit = toks.Where(t => !t.Text.Contains(',') && pattern.IsMatch(t.Text))
+                    .OrderBy(t => t.Box.Left).LastOrDefault();
+                if (hit != null && TryParse(pattern.Match(hit.Text).Groups[1].Value, out var v))
+                {
+                    res.Scores[p.ChampionId] = v;
+                    res.Report += $"  ✓ 补识别 {p.Name}（{p.Champion}）→ {v}（名字右侧放大 {scale} 倍{(enhance ? "+增强" : "")}）\n";
+                    break;
+                }
+                res.Report += $"  · 补识别 {p.Name} 放大 {scale} 倍{(enhance ? "+增强" : "")}：{string.Join(" ", toks.Select(t => t.Text))}\n";
+            }
+        }
     }
 
     /// <summary>按纵坐标把文字块聚成行，行内按横坐标排序。</summary>
@@ -256,6 +339,9 @@ public static class WeGameOcr
         foreach (var p in players.Where(p => !donePlayers.Contains(p)))
         {
             var best = cands.Where(c => c.p == p).OrderByDescending(c => c.sim).ToList();
+            // 优先选还没被别人占用的名字行（例如弹窗顶部也有一行自己的名字）
+            var pick = best.FirstOrDefault(c => !usedRows.Contains(c.row) && !IsHeaderRow(rows[c.row]));
+            if (pick.p != null) res.Missing.Add((p, rows[pick.row]));
             sb.AppendLine(best.Count == 0
                 ? $"  ✗ {p.Name}（{p.Champion}）没找到名字"
                 : $"  ✗ {p.Name}（{p.Champion}）找到名字但没读到评价，行: {rows[best[0].row].Text}");
@@ -275,6 +361,9 @@ public static class WeGameOcr
         if (parts.Length > 1) s = Math.Max(s, Similarity(Normalize(p.Name), compact));
         return s;
     }
+
+    /// <summary>弹窗顶部「玩家名 胜/败」那一行不是队友评价行。</summary>
+    private static bool IsHeaderRow(Row r) => r.Tokens.Any(t => t.Text is "胜" or "败" or "胜利" or "失败");
 
     private static bool IsStatRow(Row r) => r.Tokens.Any(t => KNumber.IsMatch(t.Text) || Kda.IsMatch(t.Text));
 
