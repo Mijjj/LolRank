@@ -27,34 +27,43 @@ public static class SelfTest
             foreach (var p in game.Players)
                 W($"  {p.Rank}. {p.Name} [{p.Champion}] 伤害 {p.Damage} 伤害分 {p.DamagePoints} 总分 {p.Total}");
 
-            // 模拟一张战绩表：名字、英雄、KDA、伤害、评分
+            // 模拟战绩表：普通尺寸 + 4K 全屏（150% 缩放字号）
             var rnd = new Random(1);
             var expected = game.Players.ToDictionary(p => p.ChampionId, _ => Math.Round(5 + rnd.NextDouble() * 10, 1));
-            using var bmp = new Bitmap(1100, 80 + 60 * game.Players.Count);
-            using (var g = Graphics.FromImage(bmp))
+            var pattern = new Regex(svc.Settings.ScorePattern);
+            WeGameOcr.ScoreHint = pattern;
+            foreach (var (cw, ch, fs, ox, oy, tag) in new[] { (1100, 380, 14f, 0, 0, "1100x380"), (3840, 2160, 21f, 900, 700, "4K") })
             {
-                g.Clear(Color.FromArgb(30, 32, 40));
-                using var font = new Font("Microsoft YaHei", 14);
-                using var brush = new SolidBrush(Color.WhiteSmoke);
-                g.DrawString("玩家            英雄          KDA          伤害        评分", font, brush, 20, 20);
-                var y = 80;
-                foreach (var p in game.Players)
+                using var bmp = new Bitmap(cw, ch);
+                using (var g = Graphics.FromImage(bmp))
                 {
-                    g.DrawString(p.Name.Split('#')[0], font, brush, 20, y);
-                    g.DrawString(p.Champion, font, brush, 330, y);
-                    g.DrawString($"{rnd.Next(20)}/{rnd.Next(15)}/{rnd.Next(30)}", font, brush, 520, y);
-                    g.DrawString(p.Damage.ToString("N0"), font, brush, 700, y);
-                    g.DrawString(expected[p.ChampionId].ToString("0.0"), font, brush, 900, y);
-                    y += 60;
+                    g.Clear(Color.FromArgb(30, 32, 40));
+                    using var font = new Font("Microsoft YaHei", fs);
+                    using var brush = new SolidBrush(Color.WhiteSmoke);
+                    var k = fs / 14f;
+                    float X(int v) => ox + v * k;
+                    g.DrawString("WeGame  英雄联盟  战绩详情", font, brush, 20, 20);
+                    g.DrawString("玩家            英雄          KDA          伤害        评分", font, brush, X(20), oy + 20 * k);
+                    var y = oy + 80 * k;
+                    var r2 = new Random(2);
+                    foreach (var p in game.Players)
+                    {
+                        g.DrawString(p.Name.Split('#')[0], font, brush, X(20), y);
+                        g.DrawString(p.Champion, font, brush, X(330), y);
+                        g.DrawString($"{r2.Next(20)}/{r2.Next(15)}/{r2.Next(30)}", font, brush, X(520), y);
+                        g.DrawString(p.Damage.ToString("N0"), font, brush, X(700), y);
+                        g.DrawString(expected[p.ChampionId].ToString("0.0"), font, brush, X(900), y);
+                        y += 60 * k;
+                    }
                 }
+                bmp.Save(Store.PathOf($"selftest-ocr-{tag}.png"));
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var rows = await WeGameOcr.OcrRowsAsync(bmp, game.Players);
+                var m = WeGameOcr.Match(rows, game.Players, pattern);
+                var ok = expected.Count(kv => m.Scores.TryGetValue(kv.Key, out var v) && Math.Abs(v - kv.Value) < 0.001);
+                W($"OCR 模拟测试 {tag}：{ok}/{expected.Count} 个评分识别正确，耗时 {sw.ElapsedMilliseconds} ms");
+                W(m.Report);
             }
-            bmp.Save(Store.PathOf("selftest-ocr.png"));
-            WeGameOcr.ScoreHint = new Regex(svc.Settings.ScorePattern);
-            var rows = await WeGameOcr.OcrRowsAsync(bmp);
-            var m = WeGameOcr.Match(rows, game.Players, new Regex(svc.Settings.ScorePattern));
-            var ok = expected.Count(kv => m.Scores.TryGetValue(kv.Key, out var v) && Math.Abs(v - kv.Value) < 0.001);
-            W($"OCR 模拟测试：{ok}/{expected.Count} 个评分识别正确");
-            W(m.Report);
         }
         catch (Exception ex)
         {

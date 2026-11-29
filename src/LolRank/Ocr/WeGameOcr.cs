@@ -63,8 +63,18 @@ public static class WeGameOcr
         {
             foreach (var shot in shots)
             {
-                var rows = await OcrRowsAsync(shot.Image);
-                var r = Match(rows, game.Players, scorePattern);
+                MatchResult r;
+                try
+                {
+                    var rows = await OcrRowsAsync(shot.Image, game.Players);
+                    r = Match(rows, game.Players, scorePattern);
+                }
+                catch (Exception ex)
+                {
+                    report.AppendLine($"### {shot.Source}：识别出错 {ex.Message}");
+                    Log.Warn($"OCR {shot.Source} 出错: {ex.Message}");
+                    continue;
+                }
                 report.AppendLine($"### {shot.Source}：匹配到 {r.Scores.Count} 人");
                 report.AppendLine(r.Report);
                 if (best == null || r.Scores.Count > best.Scores.Count)
@@ -99,7 +109,8 @@ public static class WeGameOcr
         ?? OcrEngine.TryCreateFromUserProfileLanguages()
         ?? throw new InvalidOperationException("系统没有中文 OCR 语言包（设置 → 时间和语言 → 语言 → 中文 → 可选功能 → 光学字符识别）");
 
-    public static async Task<List<Row>> OcrRowsAsync(Bitmap image)
+    /// <param name="players">只对可能是这些玩家的行做逐行补识别（为空则全部行），大截图时省很多时间。</param>
+    public static async Task<List<Row>> OcrRowsAsync(Bitmap image, IList<PlayerRow>? players = null)
     {
         var engine = CreateEngine();
         var rows = GroupRows(await OcrWordsAsync(engine, image, new Rectangle(0, 0, image.Width, image.Height), 2.0));
@@ -109,6 +120,7 @@ public static class WeGameOcr
         for (var i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
+            if (players != null && !players.Any(p => PlayerSimilarity(p, r.Compact) >= MatchThreshold)) continue;
             var top = (int)Math.Max(0, r.CenterY - r.Height * 1.1f);
             var bottom = (int)Math.Min(image.Height, r.CenterY + r.Height * 1.1f);
             if (bottom - top < 6) continue;
@@ -199,8 +211,57 @@ public static class WeGameOcr
     private static async Task<List<Token>> OcrWordsAsync(OcrEngine engine, Bitmap image, Rectangle crop, double maxScale,
         bool enhance = false, int margin = 0)
     {
+        // 引擎对图片边长有上限（常见为 2600px）。放大后放不下就切成有重叠的小块分别识别，
+        // 而不是整体缩小（4K 截图整体缩小后小字基本认不出来）。
+        var limit = OcrEngine.MaxImageDimension - 2;
+        var scale = maxScale;
+        var tile = (int)(limit / scale) - 2 * margin;
+        if (tile < 200)
+        {
+            // 放大倍数太大，连一块都放不下：降低倍数
+            scale = Math.Max(0.5, limit / (double)(200 + 2 * margin));
+            tile = (int)(limit / scale) - 2 * margin;
+        }
+        if (crop.Width <= tile && crop.Height <= tile)
+            return await OcrSingleAsync(engine, image, crop, scale, enhance, margin);
+
+        var overlap = Math.Min(tile / 5, 300);
+        var step = tile - overlap;
+        var all = new List<Token>();
+        for (var y = crop.Top; ; y += step)
+        {
+            var hgt = Math.Min(tile, crop.Bottom - y);
+            for (var x = crop.Left; ; x += step)
+            {
+                var wid = Math.Min(tile, crop.Right - x);
+                foreach (var t in await OcrSingleAsync(engine, image, new Rectangle(x, y, wid, hgt), scale, enhance, margin))
+                {
+                    // 重叠区里同一个词会被认两次（其中一次可能被切断）：保留面积大的那个
+                    var dup = all.FindIndex(o => IoU(o.Box, t.Box) > 0.3f);
+                    if (dup < 0) all.Add(t);
+                    else if (Area(t.Box) > Area(all[dup].Box)) all[dup] = t;
+                }
+                if (x + wid >= crop.Right) break;
+            }
+            if (y + hgt >= crop.Bottom) break;
+        }
+        return all;
+    }
+
+    private static float Area(RectangleF r) => r.Width * r.Height;
+
+    private static float IoU(RectangleF a, RectangleF b)
+    {
+        var i = RectangleF.Intersect(a, b);
+        if (i.IsEmpty) return 0;
+        var inter = Area(i);
+        return inter / Math.Min(Area(a), Area(b));
+    }
+
+    private static async Task<List<Token>> OcrSingleAsync(OcrEngine engine, Bitmap image, Rectangle crop, double scale,
+        bool enhance, int margin)
+    {
         // 放大小字能明显提高识别率，但不能超过引擎的最大尺寸
-        var scale = Math.Min(maxScale, (double)OcrEngine.MaxImageDimension / Math.Max(crop.Width, crop.Height));
         int w = Math.Max(1, (int)(crop.Width * scale)), h = Math.Max(1, (int)(crop.Height * scale));
         // margin：四周补一圈背景色，小块文字单独识别时引擎需要留白
         var m = (int)(margin * scale);
@@ -245,7 +306,7 @@ public static class WeGameOcr
         }
 
         if (margin > 0 && Environment.GetEnvironmentVariable("LOLRANK_OCR_DEBUG") == "1")
-            scaled.Save(Store.PathOf($"ocr-debug-{crop.X}-{crop.Y}-{enhance}-{maxScale}.png"), ImageFormat.Png);
+            scaled.Save(Store.PathOf($"ocr-debug-{crop.X}-{crop.Y}-{enhance}-{scale:0.#}.png"), ImageFormat.Png);
         using var ms = new MemoryStream();
         scaled.Save(ms, ImageFormat.Png);
         ms.Position = 0;
@@ -347,12 +408,10 @@ public static class WeGameOcr
         var cands = new List<(PlayerRow p, int row, double sim)>();
         foreach (var p in players)
         {
-            var name = Normalize(p.Name.Split('#')[0]);
-            var champ = Normalize(p.Champion);
             for (var i = 0; i < rows.Count; i++)
             {
                 var compact = rows[i].Compact;
-                var sim = Math.Max(Similarity(name, compact), Similarity(champ, compact) * 0.95);
+                var sim = PlayerSimilarity(p, compact);
                 if (sim >= MatchThreshold) cands.Add((p, i, sim));
             }
         }
@@ -378,6 +437,9 @@ public static class WeGameOcr
         res.Report = sb.ToString();
         return res;
     }
+
+    private static double PlayerSimilarity(PlayerRow p, string compact) =>
+        Math.Max(Similarity(Normalize(p.Name.Split('#')[0]), compact), Similarity(Normalize(p.Champion), compact) * 0.95);
 
     /// <summary>在该行（找不到再看上下相邻行）里找评分。</summary>
     private static double? FindScore(List<Row> rows, int idx, Regex pattern)
