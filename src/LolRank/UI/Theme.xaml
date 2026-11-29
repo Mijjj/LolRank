@@ -372,6 +372,31 @@
         </Setter>
     </Style>
 
+    <!-- 深色单选框 -->
+    <Style x:Key="HexRadio" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                        <Grid Width="16" Height="16" VerticalAlignment="Center">
+                            <Ellipse x:Name="ring" Stroke="{StaticResource Frame}" StrokeThickness="1" Fill="#0A141C"/>
+                            <Ellipse x:Name="dot" Width="8" Height="8" Fill="{StaticResource Gold}" Visibility="Collapsed"/>
+                        </Grid>
+                        <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="dot" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="ring" Property="Stroke" Value="{StaticResource Gold}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 历史对局列表 -->
     <Style x:Key="HexList" TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>

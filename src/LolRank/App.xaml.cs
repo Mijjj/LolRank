@@ -5,10 +5,24 @@ namespace LolRank;
 
 public partial class App : Application
 {
-    private Mutex? _single;
+    private static Mutex? _single;
+
+    /// <summary>重启自己之前先释放单实例锁，否则新进程会以为已经在运行。</summary>
+    public static void ReleaseSingleInstance()
+    {
+        try { _single?.ReleaseMutex(); } catch { }
+        _single?.Dispose();
+        _single = null;
+    }
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Contains("--probe-cmdline"))
+        {
+            SelfTest.ProbeCommandLine();
+            Shutdown();
+            return;
+        }
         if (e.Args.Contains("--render-ui"))
         {
             await UI.UiPreview.RenderAsync();

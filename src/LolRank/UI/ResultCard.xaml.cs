@@ -1,23 +1,38 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using LolRank.Core;
 using LolRank.Ocr;
 
 namespace LolRank.UI;
 
 /// <summary>
-/// 对局结束后右下角的结算悬浮卡：置顶、不抢焦点；WeGame 的评分弹窗在时贴在它左边。
-/// WeGame 评分识别出来后通过 ShowGame 刷新。
+/// 对局结束后的结算悬浮卡：置顶、不抢焦点，WeGame 评分识别出来后通过 ShowGame 刷新。
+/// 位置由设置决定：WeGame 评分弹窗上方 / 桌面右上角 / 记住拖动后的位置；
+/// 跑到屏幕外时自动拉回来（参考 LeagueAkari 的 repositionWindowIfInvisible）。
 /// </summary>
 public partial class ResultCard : Window
 {
-    public event Action? DetailsRequested;
-    private bool _positioned;
+    /// <summary>卡片四周给阴影留的透明边距（与 XAML 里 Border 的 Margin 一致）。</summary>
+    private const double ShadowMargin = 12;
 
-    public ResultCard()
+    public event Action? DetailsRequested;
+
+    private readonly Settings _settings;
+    private readonly Action _saveSettings;
+    private readonly DispatcherTimer _follow;
+    private bool _userMoved;
+
+    public ResultCard(Settings settings, Action saveSettings)
     {
+        _settings = settings;
+        _saveSettings = saveSettings;
         InitializeComponent();
+
+        // WeGame 的评分弹窗可能比我们晚出现、也可能被挪动：跟着它走，直到用户自己拖动卡片
+        _follow = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Place(), Dispatcher);
+        Closed += (_, _) => _follow.Stop();
     }
 
     public void ShowGame(GameResult g)
@@ -33,39 +48,78 @@ public partial class ResultCard : Window
             ? "伤害 / 评价 → 总分"
             : $"正在识别 WeGame 评价… {g.ScoredCount}/{g.Players.Count}";
 
-        if (!IsVisible) Show();
-        if (!_positioned)
+        if (!IsVisible)
         {
+            Show();
             UpdateLayout();
-            PlaceNearWeGame();
-            _positioned = true;
+            Place();
+            if (_settings.CardPosition == "AboveWeGame") _follow.Start();
         }
     }
 
-    /// <summary>放在 WeGame 评分弹窗左边，底边对齐；没有弹窗就放屏幕右下角。</summary>
-    private void PlaceNearWeGame()
+    private void Place()
     {
-        var dpi = VisualTreeHelper.GetDpi(this);
+        if (_userMoved) return;
         var work = SystemParameters.WorkArea;
-        var h = ActualHeight > 0 ? ActualHeight : 420;
-        var popup = ScreenCapture.FindWeGamePopup();
-        if (popup is { } r)
+        var w = ActualWidth > 0 ? ActualWidth : Width;
+        var h = ActualHeight > 0 ? ActualHeight : 440;
+
+        double left, top;
+        switch (_settings.CardPosition)
         {
-            var left = r.Left / dpi.DpiScaleX - Width + 4;
-            var bottom = r.Bottom / dpi.DpiScaleY;
-            Left = Math.Max(work.Left, left);
-            Top = Math.Max(work.Top, Math.Min(bottom, work.Bottom) - h);
+            case "TopRight":
+                left = work.Right - w + ShadowMargin - 8;
+                top = work.Top - ShadowMargin + 8;
+                break;
+            case "Remember" when _settings.CardLeft is { } l && _settings.CardTop is { } t:
+                left = l;
+                top = t;
+                break;
+            default:
+                // WeGame 评分弹窗上方，右边对齐；弹窗还没出现时先放在屏幕右下角
+                var dpi = VisualTreeHelper.GetDpi(this);
+                if (ScreenCapture.FindWeGamePopup() is { } r)
+                {
+                    left = r.Right / dpi.DpiScaleX - w + ShadowMargin;
+                    top = r.Top / dpi.DpiScaleY - h + ShadowMargin - 6;
+                }
+                else
+                {
+                    left = work.Right - w + ShadowMargin - 8;
+                    top = work.Bottom - h + ShadowMargin - 8;
+                }
+                break;
         }
-        else
-        {
-            Left = work.Right - Width - 8;
-            Top = work.Bottom - h - 8;
-        }
+
+        (Left, Top) = KeepOnScreen(left, top, w, h);
+    }
+
+    /// <summary>保证卡片整个落在虚拟屏幕内（多显示器、拔掉副屏后记住的位置等情况）。</summary>
+    private static (double left, double top) KeepOnScreen(double left, double top, double w, double h)
+    {
+        var minX = SystemParameters.VirtualScreenLeft - ShadowMargin;
+        var minY = SystemParameters.VirtualScreenTop - ShadowMargin;
+        var maxX = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - w + ShadowMargin;
+        var maxY = SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - h + ShadowMargin;
+        return (Math.Clamp(left, minX, Math.Max(minX, maxX)), Math.Clamp(top, minY, Math.Max(minY, maxY)));
     }
 
     private void Card_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        var (x, y) = (Left, Top);
+        DragMove();
+        if (Math.Abs(Left - x) < 1 && Math.Abs(Top - y) < 1) return;
+
+        _userMoved = true;
+        _follow.Stop();
+        (Left, Top) = KeepOnScreen(Left, Top, ActualWidth, ActualHeight);
+        if (_settings.CardPosition == "Remember")
+        {
+            _settings.CardLeft = Left;
+            _settings.CardTop = Top;
+            _saveSettings();
+        }
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

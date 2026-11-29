@@ -56,9 +56,18 @@ public sealed class GameService
         lock (History) return History.Games.Where(g => g.Time >= Settings.CumulativeSince).ToList();
     }
 
+    /// <summary>找到了客户端但读不到启动参数，需要以管理员身份重启。</summary>
+    public bool LcuNeedsAdmin => _lcu.NeedsAdmin;
+
+    /// <summary>
+    /// 主循环：每 2 秒确认一次客户端连接。阶段变化优先靠 WebSocket 事件推送（参考 LeagueAkari），
+    /// WebSocket 没连上时退回到 HTTP 查询，连上后每 15 秒再用 HTTP 校对一次，防止漏事件。
+    /// </summary>
     public async Task RunAsync(CancellationToken ct)
     {
         var wasConnected = false;
+        Task? wsTask = null;
+        var lastPoll = DateTime.MinValue;
         while (!ct.IsCancellationRequested)
         {
             try
@@ -69,13 +78,18 @@ public sealed class GameService
 
                 if (connected)
                 {
-                    var phase = J.Str(await _lcu.GetAsync("/lol-gameflow/v1/gameflow-phase"));
-                    if (phase != _lastPhase)
+                    if (wsTask == null || wsTask.IsCompleted)
                     {
-                        Log.Info($"客户端阶段: {_lastPhase ?? "-"} → {phase}");
-                        _lastPhase = phase;
-                        PhaseChanged?.Invoke(phase);
-                        if (phase == "EndOfGame") _ = HandleEndOfGameAsync();
+                        if (wsTask is { IsFaulted: true }) Log.Debug("WebSocket 断开: " + wsTask.Exception?.GetBaseException().Message);
+                        wsTask = _lcu.ListenAsync("OnJsonApiEvent_lol-gameflow_v1_gameflow-phase",
+                            (uri, data) => { if (uri == "/lol-gameflow/v1/gameflow-phase") OnPhase(J.Str(data)); }, ct);
+                        lastPoll = DateTime.MinValue; // 刚连上先用 HTTP 读一次当前阶段
+                    }
+                    var wsAlive = !wsTask.IsCompleted;
+                    if (!wsAlive || DateTime.Now - lastPoll > TimeSpan.FromSeconds(15))
+                    {
+                        lastPoll = DateTime.Now;
+                        OnPhase(J.Str(await _lcu.GetAsync("/lol-gameflow/v1/gameflow-phase")));
                     }
                 }
             }
@@ -86,6 +100,21 @@ public sealed class GameService
 
             try { await Task.Delay(2000, ct); } catch (OperationCanceledException) { break; }
         }
+    }
+
+    private readonly object _phaseLock = new();
+
+    private void OnPhase(string? phase)
+    {
+        if (phase == null) return;
+        lock (_phaseLock)
+        {
+            if (phase == _lastPhase) return;
+            Log.Info($"客户端阶段: {_lastPhase ?? "-"} → {phase}");
+            _lastPhase = phase;
+        }
+        PhaseChanged?.Invoke(phase);
+        if (phase == "EndOfGame") _ = HandleEndOfGameAsync();
     }
 
     private async Task HandleEndOfGameAsync()

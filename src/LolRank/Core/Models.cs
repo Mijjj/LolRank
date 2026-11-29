@@ -21,6 +21,11 @@ public sealed class Settings
     /// <summary>对局结束后在右下角弹出结算悬浮卡。</summary>
     public bool ShowResultCard { get; set; } = true;
 
+    /// <summary>悬浮卡位置：AboveWeGame（WeGame 评分弹窗上方）/ TopRight（桌面右上角）/ Remember（记住拖动后的位置）。</summary>
+    public string CardPosition { get; set; } = "AboveWeGame";
+    public double? CardLeft { get; set; }
+    public double? CardTop { get; set; }
+
     /// <summary>累计榜从这个时间之后的对局开始算。</summary>
     public DateTime CumulativeSince { get; set; } = DateTime.MinValue;
 }
@@ -79,12 +84,7 @@ public sealed class GameResult
     [JsonIgnore] public string ResultText => Win ? "胜利" : "失败";
     [JsonIgnore] public string ModeName => QueueId == 2400 ? "海克斯大乱斗" : $"队列 {QueueId}";
     [JsonIgnore] public string DurationText => DurationSec > 0 ? $"{DurationSec / 60} 分钟" : "";
-    [JsonIgnore] public string ServerName => PlatformId.ToUpperInvariant() switch
-    {
-        "HN1" => "艾欧尼亚",
-        "" => "",
-        var p => p,
-    };
+    [JsonIgnore] public string ServerName => PlatformNames.Name(PlatformId);
     [JsonIgnore]
     public string MetaLine1 => string.Join(" · ", new[] { $"{Time:MM-dd HH:mm}", ModeName, DurationText }.Where(s => s.Length > 0));
     [JsonIgnore]

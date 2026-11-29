@@ -4,7 +4,7 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- WeGame 以管理员权限启动 LoL，非管理员进程读不到 LeagueClientUx 的启动参数（端口/token） -->
+        <!-- WeGame 以管理员权限启动 LoL：实测非管理员进程用 NtQueryInformationProcess 和 WMI 都读不到它的启动参数（端口/token） -->
         <requestedExecutionLevel level="highestAvailable" uiAccess="false"/>
       </requestedPrivileges>
     </security>

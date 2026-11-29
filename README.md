@@ -21,3 +21,7 @@ scripts/get-models.sh        # 下载 PP-OCRv5 中文识别模型与字典
 dotnet publish src/LolRank -c Release -o publish
 ```
 OCR：[RapidOcrNet](https://github.com/BobLd/RapidOcrNet)（PaddleOCR ONNX 模型 + ONNX Runtime），检测/方向模型随 NuGet 包提供。
+
+## 致谢
+- 读取客户端启动参数的方式（`NtQueryInformationProcess`）、WebSocket 事件订阅思路、国服大区名称表参考/移植自
+  [LeagueAkari](https://github.com/LeagueAkari/LeagueAkari)（MIT License, Copyright (c) 2026 Hanxven）。

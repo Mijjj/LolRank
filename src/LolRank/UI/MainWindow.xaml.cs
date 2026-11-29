@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         var lcu = _svc.LcuStatus;
         StatusBar.Text = lcu;
         LcuState.Text = "LoL 客户端：" + lcu;
+        ElevateButton.Visibility = _svc.LcuNeedsAdmin ? Visibility.Visible : Visibility.Collapsed;
         StatusDot.Fill = lcu.StartsWith("已连接")
             ? (Brush)FindResource("Gold")
             : (Brush)FindResource("TextMute");
@@ -85,7 +86,7 @@ public partial class MainWindow : Window
         {
             if (_card == null || !_card.IsLoaded)
             {
-                _card = new ResultCard();
+                _card = new ResultCard(_svc.Settings, _svc.SaveSettings);
                 _card.DetailsRequested += () =>
                 {
                     Tabs.SelectedIndex = 0;
@@ -202,6 +203,9 @@ public partial class MainWindow : Window
         OnlyMayhemBox.IsChecked = _svc.Settings.OnlyMayhem;
         AutoOcrBox.IsChecked = _svc.Settings.OcrAutoSeconds > 0;
         ShowCardBox.IsChecked = _svc.Settings.ShowResultCard;
+        CardTopRight.IsChecked = _svc.Settings.CardPosition == "TopRight";
+        CardRemember.IsChecked = _svc.Settings.CardPosition == "Remember";
+        CardAboveWeGame.IsChecked = CardTopRight.IsChecked != true && CardRemember.IsChecked != true;
     }
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
@@ -209,8 +213,29 @@ public partial class MainWindow : Window
         _svc.Settings.OnlyMayhem = OnlyMayhemBox.IsChecked == true;
         _svc.Settings.OcrAutoSeconds = AutoOcrBox.IsChecked == true ? Math.Max(_svc.Settings.OcrAutoSeconds, 180) : 0;
         _svc.Settings.ShowResultCard = ShowCardBox.IsChecked == true;
+        _svc.Settings.CardPosition = CardTopRight.IsChecked == true ? "TopRight"
+            : CardRemember.IsChecked == true ? "Remember" : "AboveWeGame";
         _svc.SaveSettings();
         Log.Info("设置已保存");
+    }
+
+    /// <summary>以管理员身份重新启动自己（WeGame 以管理员权限启动 LoL 时需要）。</summary>
+    private void Elevate_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath!;
+            _exiting = true;
+            _tray?.Dispose();
+            App.ReleaseSingleInstance();
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            _exiting = false;
+            Log.Warn("以管理员身份重启失败（可能取消了 UAC 确认）: " + ex.Message);
+        }
     }
 
     private void OpenDataDir_Click(object sender, RoutedEventArgs e) =>

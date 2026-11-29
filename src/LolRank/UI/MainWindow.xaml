@@ -30,6 +30,8 @@
             <!-- 底部状态栏 -->
             <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,7">
                 <DockPanel>
+                    <Button x:Name="ElevateButton" DockPanel.Dock="Right" Style="{StaticResource GoldButton}" Padding="10,2" FontSize="12"
+                            Content="以管理员身份重启" Visibility="Collapsed" Click="Elevate_Click"/>
                     <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource TextMute}" VerticalAlignment="Center"/>
                     <TextBlock x:Name="StatusBar" Margin="8,0,0,0" FontSize="12" Foreground="{StaticResource TextDim}" Text="正在查找 LoL 客户端…" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
@@ -191,7 +193,13 @@
                             <TextBlock x:Name="LcuState" Margin="0,0,0,12" FontSize="14" Foreground="{StaticResource GoldLight}" TextWrapping="Wrap"/>
                             <CheckBox x:Name="OnlyMayhemBox" Style="{StaticResource HexCheck}" Content="只统计海克斯大乱斗（关闭后任何模式结算都会计分）" Margin="0,0,0,10"/>
                             <CheckBox x:Name="AutoOcrBox" Style="{StaticResource HexCheck}" Content="对局结束后自动识别 WeGame 评分（持续 3 分钟）" Margin="0,0,0,10"/>
-                            <CheckBox x:Name="ShowCardBox" Style="{StaticResource HexCheck}" Content="对局结束后在右下角弹出结算悬浮卡" Margin="0,0,0,14"/>
+                            <CheckBox x:Name="ShowCardBox" Style="{StaticResource HexCheck}" Content="对局结束后弹出结算悬浮卡" Margin="0,0,0,8"/>
+                            <StackPanel Orientation="Horizontal" Margin="26,0,0,14">
+                                <TextBlock Text="位置：" Foreground="{StaticResource TextDim}" VerticalAlignment="Center"/>
+                                <RadioButton x:Name="CardAboveWeGame" Style="{StaticResource HexRadio}" GroupName="CardPos" Content="WeGame 评分弹窗上方" Margin="0,0,18,0"/>
+                                <RadioButton x:Name="CardTopRight" Style="{StaticResource HexRadio}" GroupName="CardPos" Content="桌面右上角" Margin="0,0,18,0"/>
+                                <RadioButton x:Name="CardRemember" Style="{StaticResource HexRadio}" GroupName="CardPos" Content="记住我拖动的位置"/>
+                            </StackPanel>
                             <WrapPanel Margin="0,0,0,14">
                                 <Button Style="{StaticResource GoldButton}" Content="保存设置" Margin="0,0,10,0" Click="SaveSettings_Click"/>
                                 <Button Style="{StaticResource GhostButton}" Content="打开数据目录" Click="OpenDataDir_Click"/>

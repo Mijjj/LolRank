@@ -28,7 +28,7 @@ public static class UiPreview
             lock (svc.History) last = svc.History.Games.OrderByDescending(g => g.Time).FirstOrDefault();
             if (last != null)
             {
-                var card = new ResultCard();
+                var card = new ResultCard(svc.Settings, () => { });
                 card.ShowGame(last);
                 card.Left = -20000;
                 await Settle();

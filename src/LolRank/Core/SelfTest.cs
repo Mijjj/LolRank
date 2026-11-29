@@ -12,6 +12,22 @@ namespace LolRank.Core;
 /// </summary>
 public static class SelfTest
 {
+    /// <summary>LolRank.exe --probe-cmdline：测试当前权限下能否读到 LeagueClientUx 的启动参数，结果写入 probe.txt。</summary>
+    public static void ProbeCommandLine()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"管理员权限: {Lcu.LcuClient.IsElevated}");
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("LeagueClientUx"))
+        {
+            var nt = Lcu.LcuClient.ReadCommandLine(p.Id);
+            var wmi = Lcu.LcuClient.ReadCommandLineWmi(p.Id);
+            sb.AppendLine($"进程 {p.Id}: NtQueryInformationProcess {(nt == null ? "失败" : $"成功 {nt.Length} 字符, 含端口={nt.Contains("--app-port=")}")}"
+                          + $"; WMI {(wmi == null ? "失败" : $"成功 {wmi.Length} 字符")}");
+            p.Dispose();
+        }
+        File.WriteAllText(Store.PathOf("probe.txt"), sb.ToString());
+    }
+
     public static async Task RunAsync(string[] args)
     {
         var sb = new StringBuilder();
