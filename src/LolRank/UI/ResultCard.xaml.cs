@@ -15,7 +15,7 @@ namespace LolRank.UI;
 public partial class ResultCard : Window
 {
     /// <summary>卡片四周给阴影留的透明边距（与 XAML 里 Border 的 Margin 一致）。</summary>
-    private const double ShadowMargin = 12;
+    private const double ShadowMargin = 10;
 
     public event Action? DetailsRequested;
 
@@ -43,7 +43,7 @@ public partial class ResultCard : Window
         var color = g.Win ? Color.FromRgb(0x4A, 0xDE, 0x80) : Color.FromRgb(0xE0, 0x60, 0x5A);
         ResultText.Foreground = new SolidColorBrush(color);
         ResultPill.Background = new SolidColorBrush(Color.FromArgb(0x26, color.R, color.G, color.B));
-        Meta.Text = string.Join(" · ", new[] { g.ModeName, g.DurationText }.Where(s => s.Length > 0));
+        Meta.Text = string.Join(" · ", new[] { g.ModeName, g.DurationText, g.PartyText }.Where(s => s.Length > 0));
         Footer.Text = g.ScoresComplete
             ? "伤害 / 评价 → 总分"
             : $"正在识别 WeGame 评价… {g.ScoredCount}/{g.Players.Count}";
@@ -124,7 +124,7 @@ public partial class ResultCard : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private void Details_Click(object sender, MouseButtonEventArgs e)
+    private void Details_Click(object sender, RoutedEventArgs e)
     {
         DetailsRequested?.Invoke();
         Close();

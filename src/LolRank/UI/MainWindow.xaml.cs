@@ -25,6 +25,14 @@ public partial class MainWindow : Window
         _svc = svc ?? new GameService();
         InitializeComponent();
         StateChanged += (_, _) => Root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+        // 小屏（如 1366×768 @125%，可用高度不足 600）时把行高压缩一点，5 个人不用滚动
+        SizeChanged += (_, _) =>
+        {
+            var rowH = ActualHeight < 600 ? 44 : 54;
+            GameGrid.RowHeight = rowH;
+            CumGrid.RowHeight = rowH;
+        };
+        FitToWorkArea();
 
         Log.Line += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         _svc.ResultUpdated += g => Dispatcher.BeginInvoke(() => OnResult(g));
@@ -115,8 +123,10 @@ public partial class MainWindow : Window
             if (_card == null || !_card.IsLoaded)
             {
                 _card = new ResultCard(_svc.Settings, _svc.SaveSettings);
+                var gameId = g.GameId;
                 _card.DetailsRequested += () =>
                 {
+                    RefreshAll(gameId);
                     Tabs.SelectedIndex = 0;
                     ShowFront();
                 };
@@ -170,11 +180,13 @@ public partial class MainWindow : Window
     private void RefreshCumulative()
     {
         var games = _svc.CumulativeGames().ToList();
-        CumGrid.ItemsSource = Scoring.Cumulative(games);
+        var premadeOnly = _svc.Settings.CumulativePremadeOnly;
+        CumGrid.ItemsSource = Scoring.Cumulative(games, premadeOnly);
         var since = _svc.Settings.CumulativeSince == DateTime.MinValue
             ? "全部历史"
             : $"{_svc.Settings.CumulativeSince:MM-dd HH:mm} 之后";
-        CumInfo.Text = $"统计范围：{since} · 共 {games.Count} 局";
+        var unknown = premadeOnly ? games.Count(g => !g.PartyKnown) : 0;
+        CumInfo.Text = $"统计范围：{since} · 共 {games.Count} 局" + (unknown > 0 ? $"（其中 {unknown} 局没有组队信息，只算你自己）" : "");
     }
 
     private void HistoryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -215,6 +227,14 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() => _svc.ApplyManualScores(g), DispatcherPriority.Background);
     }
 
+    private void PremadeOnly_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _svc.Settings.CumulativePremadeOnly = PremadeOnlyBox.IsChecked == true;
+        _svc.SaveSettings();
+        RefreshCumulative();
+    }
+
     private void ResetCumulative_Click(object sender, RoutedEventArgs e)
     {
         if (MessageBox.Show("从现在开始重新累计？（历史对局不会删除）", "LolRank", MessageBoxButton.OKCancel) != MessageBoxResult.OK)
@@ -231,6 +251,7 @@ public partial class MainWindow : Window
         OnlyMayhemBox.IsChecked = _svc.Settings.OnlyMayhem;
         AutoOcrBox.IsChecked = _svc.Settings.OcrAutoSeconds > 0;
         ShowCardBox.IsChecked = _svc.Settings.ShowResultCard;
+        PremadeOnlyBox.IsChecked = _svc.Settings.CumulativePremadeOnly;
         CardTopRight.IsChecked = _svc.Settings.CardPosition == "TopRight";
         CardRemember.IsChecked = _svc.Settings.CardPosition == "Remember";
         CardAboveWeGame.IsChecked = CardTopRight.IsChecked != true && CardRemember.IsChecked != true;
@@ -278,6 +299,14 @@ public partial class MainWindow : Window
         _saveBoundsTimer.Start();
     }
 
+    /// <summary>窗口不能比屏幕可用区域还大（小分辨率或高缩放比例时）。</summary>
+    private void FitToWorkArea()
+    {
+        var wa = SystemParameters.WorkArea;
+        Width = Math.Max(MinWidth, Math.Min(Width, wa.Width - 16));
+        Height = Math.Max(MinHeight, Math.Min(Height, wa.Height - 16));
+    }
+
     /// <summary>恢复上次的位置、大小、最大化状态；位置已不在任何屏幕上时退回屏幕中间。</summary>
     private void RestoreBounds_()
     {
@@ -286,6 +315,7 @@ public partial class MainWindow : Window
         {
             Width = w;
             Height = h;
+            FitToWorkArea();
         }
         if (s is { MainLeft: { } l, MainTop: { } t } && IsOnScreen(l, t, Width, Height))
         {

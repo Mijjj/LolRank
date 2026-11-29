@@ -14,6 +14,8 @@ public sealed class GameService
     private readonly SemaphoreSlim _ocrLock = new(1, 1);
     private Dictionary<int, string>? _champNames;
     private string? _lastPhase;
+    /// <summary>gameId → 和我组队的 puuid（含自己），来自 gameflow session 的 teamParticipantId。</summary>
+    private readonly Dictionary<long, HashSet<string>> _partyByGame = new();
 
     public Settings Settings { get; }
     public History History { get; }
@@ -114,13 +116,63 @@ public sealed class GameService
             _lastPhase = phase;
         }
         PhaseChanged?.Invoke(phase);
+        if (phase == "InProgress") _ = CapturePartyAsync(); // 对局开始时先记一份，结算时再读一次
         if (phase == "EndOfGame") _ = HandleEndOfGameAsync();
+    }
+
+    /// <summary>
+    /// 从 /lol-gameflow/v1/session 读组队信息：同一支队伍里 teamParticipantId 相同的玩家是一起排进来的
+    /// （单排的人各自一个编号）。对局中和结算阶段都能读到。思路参考 LeagueAkari。
+    /// </summary>
+    private async Task CapturePartyAsync()
+    {
+        try
+        {
+            if (!_lcu.Connected) return;
+            var session = await _lcu.GetAsync("/lol-gameflow/v1/session");
+            var data = session?["gameData"];
+            var gameId = J.Long(data?["gameId"]);
+            if (gameId is null or 0) return;
+            var me = J.Str((await _lcu.GetAsync("/lol-summoner/v1/current-summoner"))?["puuid"]);
+            if (me == null) return;
+            foreach (var teamKey in new[] { "teamOne", "teamTwo" })
+            {
+                if (data?[teamKey] is not JsonArray team) continue;
+                var mine = team.FirstOrDefault(p => J.Str(p?["puuid"]) == me);
+                if (mine == null) continue;
+                var tpid = J.Long(mine["teamParticipantId"]);
+                var party = new HashSet<string> { me };
+                if (tpid is > 0)
+                    foreach (var p in team)
+                        if (J.Long(p?["teamParticipantId"]) == tpid && J.Str(p?["puuid"]) is { } id)
+                            party.Add(id);
+                lock (_partyByGame) _partyByGame[gameId.Value] = party;
+                Log.Info($"对局 {gameId}：{(party.Count > 1 ? $"组队 {party.Count} 人" : "单排")}");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("读取组队信息失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>把组队信息写进对局记录；有变化返回 true。</summary>
+    private bool ApplyParty(GameResult g)
+    {
+        HashSet<string>? party;
+        lock (_partyByGame) _partyByGame.TryGetValue(g.GameId, out party);
+        if (party == null || g.PartyKnown) return false;
+        foreach (var p in g.Players) p.IsPremade = p.IsMe || party.Contains(p.Puuid);
+        g.PartyKnown = true;
+        return true;
     }
 
     private async Task HandleEndOfGameAsync()
     {
         try
         {
+            await CapturePartyAsync();
             var eog = await _lcu.GetAsync("/lol-end-of-game/v1/eog-stats-block");
             var gameId = J.Long(eog?["gameId"]);
             if (gameId is null or 0)
@@ -166,6 +218,8 @@ public sealed class GameService
             if (existing != null)
             {
                 Log.Info($"对局 {gameId} 已记录");
+                if (!existing.PartyKnown) await CapturePartyAsync(); // 老记录：客户端还停在这局时补上组队信息
+                if (ApplyParty(existing)) SaveHistory();
                 ResultUpdated?.Invoke(existing);
                 // 结算阶段才打开（或重启了）LolRank：刚结束、评分不全的对局也自动识别
                 if (!force && Settings.OcrAutoSeconds > 0 && existing.Players.Any(p => p.WegameScore == null)
@@ -199,6 +253,8 @@ public sealed class GameService
             }
 
             result.PlatformId = platformId;
+            if (force) await CapturePartyAsync(); // 手动读取：如果客户端还停在这局的结算页，也能拿到组队信息
+            ApplyParty(result);
             Log.Info($"对局 {gameId}：队列 {result.QueueId}，大区 {platformId}，我方 {result.Players.Count} 人");
 
             if (!force && Settings.OnlyMayhem && !Settings.MayhemQueueIds.Contains(result.QueueId))

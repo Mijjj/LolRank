@@ -22,6 +22,15 @@ public static class UiPreview
                 await Settle();
                 Save((FrameworkElement)main.Content, $"ui-{name}.png", main.Background);
             }
+            // 不同窗口尺寸（对应常见分辨率/缩放下的可用空间）
+            main.Tabs.SelectedIndex = 0;
+            foreach (var (w, h) in new[] { (820, 640), (820, 547), (640, 420) })
+            {
+                main.Width = w;
+                main.Height = h;
+                await Settle();
+                Save((FrameworkElement)main.Content, $"ui-main-{w}x{h}.png", main.Background);
+            }
             main.Close();
 
             GameResult? last;

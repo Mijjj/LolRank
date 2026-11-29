@@ -336,6 +336,27 @@ public static class WeGameOcr
             sb.AppendLine($"      名字行: {rows[rowIdx].Text}");
             if (statRow != rowIdx) sb.AppendLine($"      数据行: {rows[statRow].Text}");
         }
+        // 排除法：WeGame 结算弹窗里每个队友行都带「点赞 / 拉黑 / 一键全赞」按钮。
+        // 只剩一个人没认出名字（生僻字常见），而带按钮、有评价的行也只剩一行没人认领时，这行就是他的。
+        var left = players.Where(p => !donePlayers.Contains(p)).ToList();
+        if (left.Count == 1)
+        {
+            var free = Enumerable.Range(0, rows.Count)
+                .Where(i => !usedRows.Contains(i) && !usedStatRows.Contains(i)
+                            && rows[i].Tokens.Any(t => t.Text.Contains("点赞") || t.Text.Contains("拉黑") || t.Text.Contains("全赞")))
+                .Select(i => (i, tok: rows[i].Tokens.Where(t => !t.Text.Contains(',') && scorePattern.IsMatch(t.Text)).OrderBy(t => t.Box.Left).LastOrDefault()))
+                .Where(x => x.tok != null)
+                .ToList();
+            if (free.Count == 1 && TryParse(scorePattern.Match(free[0].tok!.Text).Groups[1].Value, out var v))
+            {
+                var p = left[0];
+                res.Scores[p.ChampionId] = v;
+                donePlayers.Add(p);
+                sb.AppendLine($"  ✓ {p.Name}（{p.Champion}）→ {v}   排除法（名字没认出来，剩下唯一一行评价）");
+                sb.AppendLine($"      行: {rows[free[0].i].Text}");
+            }
+        }
+
         foreach (var p in players.Where(p => !donePlayers.Contains(p)))
         {
             var best = cands.Where(c => c.p == p).OrderByDescending(c => c.sim).ToList();
@@ -391,7 +412,8 @@ public static class WeGameOcr
             .SelectMany(r => r.Tokens)
             .Where(t => !t.Text.Contains(',') && pattern.IsMatch(t.Text))
             .OrderBy(t => t.Box.Left).LastOrDefault();
-        if (tok != null && TryParse(pattern.Match(tok.Text).Groups[1].Value, out var v)) return (v, idx);
+        if (tok != null && TryParse(pattern.Match(tok.Text).Groups[1].Value, out var v))
+            return (v, Math.Max(0, rows.FindIndex(r => r.Tokens.Contains(tok))));
         return null;
     }
 

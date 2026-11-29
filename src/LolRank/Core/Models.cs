@@ -33,6 +33,9 @@ public sealed class Settings
     public double? MainHeight { get; set; }
     public bool MainMaximized { get; set; }
 
+    /// <summary>累计榜只统计组队队友（和自己）。</summary>
+    public bool CumulativePremadeOnly { get; set; }
+
     /// <summary>累计榜从这个时间之后的对局开始算。</summary>
     public DateTime CumulativeSince { get; set; } = DateTime.MinValue;
 }
@@ -49,6 +52,8 @@ public sealed class PlayerRow
     public int WegamePoints { get; set; }
     public int Rank { get; set; }
     public bool IsMe { get; set; }
+    /// <summary>和我组队（同一个 teamParticipantId）。</summary>
+    public bool IsPremade { get; set; }
 
     [JsonIgnore] public int Total => DamagePoints + WegamePoints;
     /// <summary>表格里可编辑的评分（手动补录 / 修正 OCR）。空 = 无评分。</summary>
@@ -64,6 +69,8 @@ public sealed class PlayerRow
     // ----- 界面显示用 -----
     /// <summary>不带 #tag 的名字。</summary>
     [JsonIgnore] public string ShortName => Name.Split('#')[0] + (IsMe ? "（我）" : "");
+    /// <summary>界面上显示「组队」标记：组队的队友（不含自己）。</summary>
+    [JsonIgnore] public bool ShowPremadeTag => IsPremade && !IsMe;
     [JsonIgnore] public string ScoreDisplay => WegameScore?.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
     [JsonIgnore] public string PointsText => $"{DamagePoints} + {WegamePoints}";
     [JsonIgnore] public string DamageShort => (Damage / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "k";
@@ -83,6 +90,8 @@ public sealed class GameResult
     public string WegameStatus { get; set; } = "";
     /// <summary>对局时长（秒）。</summary>
     public int DurationSec { get; set; }
+    /// <summary>是否读到了组队信息（老记录没有）。</summary>
+    public bool PartyKnown { get; set; }
 
     [JsonIgnore]
     public string Display => $"{Time:MM-dd HH:mm}  {(Win ? "胜" : "负")}  #{GameId}";
@@ -94,8 +103,10 @@ public sealed class GameResult
     [JsonIgnore] public string ServerName => PlatformNames.Name(PlatformId);
     [JsonIgnore]
     public string MetaLine1 => string.Join(" · ", new[] { $"{Time:MM-dd HH:mm}", ModeName, DurationText }.Where(s => s.Length > 0));
+    [JsonIgnore] public int PartySize => Players.Count(p => p.IsPremade);
+    [JsonIgnore] public string PartyText => !PartyKnown ? "" : PartySize > 1 ? $"组队 {PartySize} 人" : "单排";
     [JsonIgnore]
-    public string MetaLine2 => string.Join(" · ", new[] { ServerName, $"对局 #{GameId}" }.Where(s => s.Length > 0));
+    public string MetaLine2 => string.Join(" · ", new[] { ServerName, PartyText, $"对局 #{GameId}" }.Where(s => s.Length > 0));
     [JsonIgnore] public int ScoredCount => Players.Count(p => p.WegameScore != null);
     [JsonIgnore]
     public string ScoreBadge => ScoredCount == Players.Count && Players.Count > 0

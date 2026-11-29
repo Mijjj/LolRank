@@ -15,8 +15,8 @@ public static class Scoring
 
         var ordered = g.Players
             .OrderByDescending(p => p.Total)
+            .ThenByDescending(p => p.Damage)                          // 总分相同：伤害高的排前
             .ThenByDescending(p => p.WegameScore ?? double.MinValue)
-            .ThenByDescending(p => p.Damage)
             .ToList();
         for (var i = 0; i < ordered.Count; i++) ordered[i].Rank = i + 1;
         g.Players = ordered;
@@ -38,12 +38,14 @@ public static class Scoring
         }
     }
 
-    public static List<CumulativeRow> Cumulative(IEnumerable<GameResult> games)
+    /// <param name="premadeOnly">只统计和我组队过的玩家（以及我自己）。</param>
+    public static List<CumulativeRow> Cumulative(IEnumerable<GameResult> games, bool premadeOnly = false)
     {
         var map = new Dictionary<string, CumulativeRow>();
         foreach (var g in games)
         foreach (var p in g.Players)
         {
+            if (premadeOnly && !p.IsMe && !p.IsPremade) continue;
             var key = string.IsNullOrEmpty(p.Puuid) ? p.Name : p.Puuid;
             if (!map.TryGetValue(key, out var row)) map[key] = row = new CumulativeRow();
             row.Name = p.Name;
