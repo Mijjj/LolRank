@@ -13,6 +13,8 @@
     <Version>0.3.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
+    <!-- 不把本机源码路径编进 exe / pdb -->
+    <PathMap>$(MSBuildProjectDirectory)=/_/src/LolRank</PathMap>
     <!-- 发布为单文件 exe（依赖目标机已装 .NET 8 Desktop Runtime） -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
