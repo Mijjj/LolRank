@@ -1,6 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <path d="M128 16 L224 72 L224 184 L128 240 L32 184 L32 72 Z" fill="#0F1E2B" stroke="#D2B47A" stroke-width="28" stroke-linejoin="round"/>
-  <rect x="64" y="128" width="40" height="64" fill="#A88B52"/>
-  <rect x="108" y="64" width="40" height="128" fill="#F5ECD9"/>
-  <rect x="152" y="100" width="40" height="92" fill="#D8BE88"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="gold-v" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF5D6"/>
+      <stop offset="40%" stop-color="#E2C37E"/>
+      <stop offset="100%" stop-color="#8A682E"/>
+    </linearGradient>
+    <linearGradient id="gold-diag" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF6DB"/>
+      <stop offset="50%" stop-color="#C8AA6E"/>
+      <stop offset="100%" stop-color="#785A28"/>
+    </linearGradient>
+    <linearGradient id="cyan-v" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C4FCFF"/>
+      <stop offset="45%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#0A7C9E"/>
+    </linearGradient>
+    <linearGradient id="cyan-h" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0E8EB2"/>
+      <stop offset="50%" stop-color="#87F7FF"/>
+      <stop offset="100%" stop-color="#0E8EB2"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#BBD7EB"/>
+      <stop offset="100%" stop-color="#4B6E88"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#D9AE7D"/>
+      <stop offset="100%" stop-color="#6F4B2E"/>
+    </linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#142D41"/>
+      <stop offset="100%" stop-color="#071019"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#bg)"/>
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="none" stroke="url(#gold-diag)" stroke-width="11"/>
+
+  <polygon points="46,136 91,120 91,200 46,200" fill="url(#silver)"/>
+  <polygon points="165,152 210,164 210,200 165,200" fill="url(#bronze)"/>
+  <polygon points="99,106 128,88 157,106 157,200 99,200" fill="url(#gold-v)"/>
+  <polygon points="99,106 128,88 128,200 99,200" fill="#FFF9E8" opacity="0.32"/>
+
+  <polygon points="128,38 152,63 128,87 104,63" fill="url(#cyan-v)"/>
+  <rect x="44" y="196" width="168" height="18" rx="9" fill="url(#cyan-h)"/>
 </svg>

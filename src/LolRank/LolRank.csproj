@@ -10,7 +10,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>LolRank</AssemblyName>
     <RootNamespace>LolRank</RootNamespace>
-    <Version>0.3.4</Version>
+    <Version>0.3.5</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\LolRank.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>

@@ -1,6 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="512" height="512" shape-rendering="crispEdges">
-  <path d="M8 0.9 L14.6 4.6 L14.6 11.4 L8 15.1 L1.4 11.4 L1.4 4.6 Z" fill="#0F1E2B" stroke="#D2B47A" stroke-width="1.4" stroke-linejoin="round" shape-rendering="geometricPrecision"/>
-  <rect x="4" y="9" width="2" height="3" fill="#CDB078"/>
-  <rect x="7" y="4" width="2" height="8" fill="#F5ECD9"/>
-  <rect x="10" y="7" width="2" height="5" fill="#E6D0A0"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF5D6"/><stop offset="100%" stop-color="#A6803C"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#153046"/><stop offset="100%" stop-color="#08121B"/></linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="15" height="15" rx="3.4" fill="url(#bg)"/>
+  <rect x="1" y="1" width="14" height="14" rx="2.9" fill="none" stroke="#C8AA6E" stroke-width="1"/>
+  <polygon points="3,8.9 5.6,7.9 5.6,12.5 3,12.5" fill="#95B9D1"/>
+  <polygon points="10.4,9.6 13,10.4 13,12.5 10.4,12.5" fill="#C49362"/>
+  <polygon points="6.4,6.7 8,5.6 9.6,6.7 9.6,12.5 6.4,12.5" fill="url(#g)"/>
+  <polygon points="8,2.2 9.7,3.9 8,5.6 6.3,3.9" fill="#52ECFF"/>
+  <rect x="2.9" y="12.3" width="10.2" height="1.4" rx="0.7" fill="#3BE0F5"/>
 </svg>
